@@ -825,11 +825,17 @@ def _record_provenance(
     path.write_bytes(canonical_json_bytes(entries))
 
 
-def download_asset(
+# Sentinel: a caller that does not pass peers gets the plain single-source
+# contract (a bare target path); a caller that passes peers explicitly -
+# including an empty list - gets the peer-candidate contract (path, source).
+_NO_PEERS = object()
+
+
+def _download_asset_peered(
     asset: dict[str, Any],
     cache_dir: pathlib.Path,
-    peers: Sequence[dict[str, Any]] = (),
-    fetch: Callable[[str, pathlib.Path, int], None] = _stream_to_path,
+    peers: Sequence[dict[str, Any]],
+    fetch: Callable[[str, pathlib.Path, int], None],
 ) -> tuple[pathlib.Path, str]:
     """Fetch one asset as (path, source); only the origin's digest accepts bytes.
 
@@ -883,6 +889,59 @@ def download_asset(
         f"no candidate served {asset['name']}: "
         + ("; ".join(rejections) if rejections else "no candidates")
     )
+
+
+def _download_asset_plain(
+    asset: dict[str, Any],
+    cache_dir: pathlib.Path,
+) -> pathlib.Path:
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    target = cache_dir / f"{asset['asset_id']}-{asset['name']}"
+    if target.exists():
+        if target.stat().st_size == asset["size"] and sha256_file(target) == asset["sha256"]:
+            return target
+        target.unlink()
+    partial = target.with_name(f".{target.name}.partial")
+    if partial.exists():
+        partial.unlink()
+    request = urllib.request.Request(
+        asset["download_url"],
+        headers={"Accept": "application/octet-stream", "User-Agent": USER_AGENT},
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=120) as response, partial.open("wb") as sink:
+            shutil.copyfileobj(response, sink, length=1024 * 1024)
+    except (OSError, urllib.error.URLError) as error:
+        partial.unlink(missing_ok=True)
+        raise CatalogError(f"cannot download {asset['download_url']}: {error}") from error
+    actual_size = partial.stat().st_size
+    actual_digest = sha256_file(partial)
+    if actual_size != asset["size"] or actual_digest != asset["sha256"]:
+        partial.unlink(missing_ok=True)
+        raise CatalogError(
+            f"download verification failed for {asset['name']}: "
+            f"size {actual_size}/{asset['size']}, SHA-256 {actual_digest}/{asset['sha256']}"
+        )
+    os.replace(partial, target)
+    return target
+
+
+def download_asset(
+    asset: dict[str, Any],
+    cache_dir: pathlib.Path,
+    peers: Sequence[dict[str, Any]] | object = _NO_PEERS,
+    fetch: Callable[[str, pathlib.Path, int], None] = _stream_to_path,
+) -> pathlib.Path | tuple[pathlib.Path, str]:
+    """Fetch one asset under either contract; the origin's digest accepts bytes.
+
+    Without ``peers`` this is the plain single-source contract and returns
+    the cached or freshly downloaded target path. With ``peers`` (even an
+    empty list) it is the peer-candidate contract and returns ``(path,
+    source)`` with provenance recorded. Neither contract installs anything.
+    """
+    if peers is _NO_PEERS:
+        return _download_asset_plain(asset, cache_dir)
+    return _download_asset_peered(asset, cache_dir, peers, fetch)
 
 
 def run_command(command: list[str], cwd: pathlib.Path | None = None) -> str:

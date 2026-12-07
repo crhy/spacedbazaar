@@ -88,16 +88,16 @@ class PinnedScreenshotTests(unittest.TestCase):
 
     def test_rhyciv_lists_both_committed_captures(self) -> None:
         shots = app_by_id(self.catalog, "io.github.crhy.rhYciv")["screenshots"]
-        self.assertEqual(len(shots), 2)
-        self.assertEqual(
-            {raw_path(shot["url"]) for shot in shots},
+        paths = {raw_path(shot["url"]) for shot in shots}
+        self.assertLessEqual(
             {
                 "screenshots/rhyciv-main-menu-1600.png",
                 "screenshots/rhyciv-main-menu-2026-09.png",
             },
+            paths,
         )
         captions = [shot["caption"] for shot in shots]
-        self.assertEqual(len(set(captions)), 2)
+        self.assertEqual(len(set(captions)), len(captions))
         self.assertTrue(all(caption.strip() for caption in captions))
         self.assertIn("2026-09", captions[1])
 

@@ -8,8 +8,8 @@ access and fails (non-zero exit) unless:
       commit 7a986ba376d9e2fd8857b0afcdf5d171ef733b1f,
   (b) the python3-babel pypi file source url ends with babel-2.19.0.tar.gz
       and its sha256 is fddd2cbbbac7c299af3c2880be23609c331bd94f0912baca6cb0abfe054dfc27,
-  (c) the ostree tag is still v2026.4 and the polkit tag is still 127 (those
-      two bumps belong to strata/f098-spacedbazaar-ostree-polkit-pins),
+  (c) the ostree tag is v2026.7 and the polkit tag is 128 (bumped by
+      strata/f098-spacedbazaar-ostree-polkit-pins, which is merged here),
   (d) every other x-checker-data source (md4c, xdg-dbus-proxy, bubblewrap,
       pyparsing, flit_core) is unchanged.
 """
@@ -32,9 +32,10 @@ FLATPAK_COMMIT = "7a986ba376d9e2fd8857b0afcdf5d171ef733b1f"
 BABEL_URL_SUFFIX = "babel-2.19.0.tar.gz"
 BABEL_SHA256 = "fddd2cbbbac7c299af3c2880be23609c331bd94f0912baca6cb0abfe054dfc27"
 
-# Left for strata/f098-spacedbazaar-ostree-polkit-pins; must stay put here.
-OSTREE_TAG = "v2026.4"
-POLKIT_TAG = "127"
+# Bumped by strata/f098-spacedbazaar-ostree-polkit-pins (merged before this
+# guard was written against it); these are the reviewed pin values now.
+OSTREE_TAG = "v2026.7"
+POLKIT_TAG = "128"
 
 # Issue #37 does not touch these x-checker-data sources; they must be unchanged.
 UNCHANGED_GIT = {
@@ -123,14 +124,14 @@ def check_manifest(manifest: dict) -> list[str]:
 
     ostree = git_source(module_by_name(manifest, "ostree"))
     check(
-        f"ostree tag must stay {OSTREE_TAG} (bumped on the f098 branch)",
+        f"ostree tag must be {OSTREE_TAG} (the merged f098 bump)",
         (ostree or {}).get("tag") == OSTREE_TAG,
         f"ostree git source: tag={(ostree or {}).get('tag')}",
     )
 
     polkit = git_source(module_by_name(manifest, "polkit"))
     check(
-        f"polkit tag must stay {POLKIT_TAG} (bumped on the f098 branch)",
+        f"polkit tag must be {POLKIT_TAG} (the merged f098 bump)",
         (polkit or {}).get("tag") == POLKIT_TAG,
         f"polkit git source: tag={(polkit or {}).get('tag')}",
     )
@@ -171,7 +172,7 @@ def main(argv: list[str]) -> int:
         for reason in failures:
             print(f"check-bump-37: FAIL: {reason}", file=sys.stderr)
         return 1
-    print("flatpak 1.18.6 and babel 2.19.0 pinned; ostree/polkit left for f098.")
+    print("flatpak 1.18.6, babel 2.19.0 and the f098 ostree/polkit bumps pinned.")
     return 0
 
 

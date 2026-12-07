@@ -64,7 +64,7 @@ class CheckBump37(unittest.TestCase):
         manifest = copy.deepcopy(self.manifest)
         ostree = checker.git_source(checker.module_by_name(manifest, "ostree"))
         assert ostree is not None
-        ostree["tag"] = "v2026.7"
+        ostree["tag"] = "v2026.4"
         failures = checker.check_manifest(manifest)
         self.assertTrue(any("ostree" in failure for failure in failures))
 

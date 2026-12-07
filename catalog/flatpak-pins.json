@@ -13,8 +13,8 @@
     {
       "name": "flatpak",
       "url": "https://github.com/flatpak/flatpak",
-      "tag": "1.18.4",
-      "commit": "a02d0ba48abe9aacc377de15699e5d8c024b5669"
+      "tag": "1.18.6",
+      "commit": "7a986ba376d9e2fd8857b0afcdf5d171ef733b1f"
     },
     {
       "name": "polkit",

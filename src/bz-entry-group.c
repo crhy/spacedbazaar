@@ -23,6 +23,7 @@
 
 #include "bz-entry-group.h"
 #include "bz-appimage-source.h"
+#include "bz-apt-alternatives.h"
 #include "bz-flatpak-entry.h"
 #include "bz-format-choice.h"
 #include "bz-release.h"
@@ -848,6 +849,22 @@ bz_entry_group_get_format_choice (BzEntryGroup *self,
   };
 
   return bz_format_choice_evaluate (app_id, offers, override, error);
+}
+
+gboolean
+bz_entry_group_get_apt_alternative (BzEntryGroup *self,
+                                    char         **package,
+                                    char         **reason)
+{
+  const char *id = NULL;
+
+  g_return_val_if_fail (BZ_IS_ENTRY_GROUP (self), FALSE);
+
+  id = bz_entry_group_get_id (self);
+  if (id == NULL)
+    return FALSE;
+
+  return bz_apt_alternative_lookup (id, package, reason);
 }
 
 guint64

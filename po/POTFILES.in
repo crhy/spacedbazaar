@@ -97,6 +97,7 @@ src/bz-login-page.h
 src/bz-metainfo-preview.c
 src/bz-preferences-dialog.blp
 src/bz-preferences-dialog.c
+src/bz-update-sharing.c
 src/bz-progress-bar.blp
 src/bz-progress-bar.c
 src/bz-releases-dialog.blp

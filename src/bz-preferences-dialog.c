@@ -19,6 +19,7 @@
  */
 
 #include "bz-preferences-dialog.h"
+#include "bz-update-sharing.h"
 
 #include <gio/gio.h>
 #include <glib/gi18n.h>
@@ -40,6 +41,7 @@ struct _BzPreferencesDialog
   GSettings   *settings;
 
   /* Template widgets */
+  AdwPreferencesGroup *torrent_sharing;
   GtkCheckButton *automatic_updates_check;
   AdwSwitchRow   *auto_notif_switch;
   AdwSwitchRow   *only_foss_switch;
@@ -277,6 +279,7 @@ bz_preferences_dialog_class_init (BzPreferencesDialogClass *klass)
 
   bz_widget_class_bind_all_util_callbacks (widget_class);
 
+  gtk_widget_class_bind_template_child (widget_class, BzPreferencesDialog, torrent_sharing);
   gtk_widget_class_bind_template_child (widget_class, BzPreferencesDialog, only_foss_switch);
   gtk_widget_class_bind_template_child (widget_class, BzPreferencesDialog, only_flathub_switch);
   gtk_widget_class_bind_template_child (widget_class, BzPreferencesDialog, only_verified_switch);
@@ -290,6 +293,7 @@ static void
 bz_preferences_dialog_init (BzPreferencesDialog *self)
 {
   gtk_widget_init_template (GTK_WIDGET (self));
+  bz_update_sharing_setup (self->torrent_sharing);
 }
 
 AdwDialog *

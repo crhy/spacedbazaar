@@ -71,8 +71,8 @@ Bazaar's market stall icon.
 
 <br/>
 
-<img src="screenshots/library.png" width="48%" alt="The installed libraries view on the Spaced Linux light desktop" />
-<img src="screenshots/flathub.png" width="48%" alt="The Flathub remote on the Spaced Linux light desktop" />
+<img src="screenshots/spaced-bazaar-library-dark-12.26.2.png" width="48%" alt="The installed libraries view on the Spaced Linux dark desktop (12.26.2)" />
+<img src="screenshots/spaced-bazaar-flathub-dark-12.26.2.png" width="48%" alt="The Flathub explore view on the Spaced Linux dark desktop (12.26.2)" />
 
 ### Installing
 

@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased
+
+- Added `scripts/spacedbazaar_votes.py`: an offline, hash-chained end-user vote
+  ledger for the curated catalog (spacedbazaar#10). One vote per identity per
+  app, CoinKitty stake tiers scale vote weight (a reputation signal, not
+  pay-to-rank), maintainer keys can reinstate rejected votes via `appeal`, and
+  `ranking` prints a deterministic, auditable ranking. The ledger stores only
+  identity, app id, stake tier, timestamp, and verdict; installs and the
+  curated remote work the same with zero votes.
+
 ## 0.1.16 (2026-11-26)
 
 - Bazaar now scores the three ways an application can be installed - apt,

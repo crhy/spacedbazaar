@@ -442,24 +442,63 @@ resolve_group_from_parameter (BzWindow *self,
 /*
  * Install-time information only: Bazaar has not installed, and will not install,
  * the apt package. It names the package and the exact command the user can
- * run themselves.
+ * run themselves when this machine's apt answers with an installable candidate;
+ * when it cannot, the rationale stays and the toast says why there is no
+ * command. When both builds are present, it names which one Launch and Remove
+ * act on and that the two keep separate profiles.
  */
 static void
 notify_apt_alternative (BzWindow *self, BzEntryGroup *group)
 {
-  g_autofree char *package = NULL;
-  g_autofree char *reason  = NULL;
-  g_autofree char *message = NULL;
+  g_autofree char *package           = NULL;
+  g_autofree char *reason            = NULL;
+  g_autofree char *candidate_version = NULL;
+  g_autofree char *installed_version = NULL;
+  g_autofree char *source            = NULL;
+  g_autofree char *message           = NULL;
+  BzAptCandidateState state          = BZ_APT_CANDIDATE_UNKNOWN;
 
   if (group == NULL)
     return;
   if (!bz_entry_group_get_apt_alternative (group, &package, &reason))
     return;
 
-  message = g_strdup_printf (_ ("Also in apt as %s: %s\n"
-                                "To install that version instead, run:\n"
-                                "sudo apt install %s"),
-                             package, reason, package);
+  bz_entry_group_get_apt_candidate (group, &state, &candidate_version,
+                                    &installed_version, &source);
+
+  if (state == BZ_APT_CANDIDATE_READY)
+    {
+      if (source != NULL)
+        message = g_strdup_printf (_ ("Also in apt as %s %s: %s\n"
+                                      "From %s\n"
+                                      "To install that version instead, run:\n"
+                                      "sudo apt install %s"),
+                                   package, candidate_version, reason,
+                                   source, package);
+      else
+        message = g_strdup_printf (_ ("Also in apt as %s %s: %s\n"
+                                      "To install that version instead, run:\n"
+                                      "sudo apt install %s"),
+                                   package, candidate_version, reason, package);
+    }
+  else if (state == BZ_APT_CANDIDATE_NONE)
+    message = g_strdup_printf (_ ("Also in apt as %s: %s\n"
+                                  "apt has no installable %s candidate on this machine, "
+                                  "so there is no command to offer."),
+                               package, reason, package);
+  else
+    message = g_strdup_printf (_ ("Also in apt as %s: %s\n"
+                                  "Bazaar cannot check apt on this machine, "
+                                  "so there is no command to offer."),
+                               package, reason);
+
+  if (installed_version != NULL &&
+      bz_entry_group_get_removable (group) > 0)
+    message = g_strdup_printf ("%s\n%s", message,
+                               _("Launch and Remove act on the Flatpak build only; "
+                                 "the apt build is a separate package on this machine "
+                                 "and keeps its own profile; switching formats does not "
+                                 "move data between them."));
 
   adw_toast_overlay_add_toast (self->toasts, adw_toast_new (message));
 }

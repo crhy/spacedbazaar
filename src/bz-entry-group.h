@@ -20,6 +20,7 @@
 
 #pragma once
 
+#include "bz-apt-alternatives.h"
 #include "bz-application-map-factory.h"
 #include "bz-entry.h"
 #include "bz-result.h"
@@ -100,6 +101,19 @@ gboolean
 bz_entry_group_get_apt_alternative (BzEntryGroup *self,
                                     char         **package,
                                     char         **reason);
+
+/*
+ * Whether this machine's apt can actually install the group's apt package,
+ * with the candidate and installed versions and the package source when apt
+ * answers. FALSE when the group has no alternative or apt could not be asked;
+ * any out-parameter may be NULL.
+ */
+gboolean
+bz_entry_group_get_apt_candidate (BzEntryGroup       *self,
+                                  BzAptCandidateState *state,
+                                  char              **candidate_version,
+                                  char              **installed_version,
+                                  char              **source);
 
 guint64
 bz_entry_group_get_installed_size (BzEntryGroup *self);

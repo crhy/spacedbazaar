@@ -223,15 +223,23 @@ is_not_empty_page (gpointer    object,
 
 /*
  * Information only: Bazaar installs the Flatpak build, so the install button
- * merely names the apt package the user can install themselves. Nothing here
- * runs apt or claims anything was installed.
+ * merely names the apt package the user can install themselves. The command is
+ * offered only when this machine's apt answers with an installable candidate;
+ * otherwise the rationale stays and the reason for no command is given. When
+ * both builds are present, the tooltip says which one Launch and Remove act
+ * on, and that the two keep separate profiles. Nothing here runs apt or
+ * claims anything was installed.
  */
 static void
 set_install_btn_tooltip (BzInstallControls *self)
 {
-  g_autofree char *package = NULL;
-  g_autofree char *reason  = NULL;
-  g_autofree char *tooltip = NULL;
+  g_autofree char *package           = NULL;
+  g_autofree char *reason            = NULL;
+  g_autofree char *candidate_version = NULL;
+  g_autofree char *installed_version = NULL;
+  g_autofree char *source            = NULL;
+  g_autofree char *tooltip           = NULL;
+  BzAptCandidateState state          = BZ_APT_CANDIDATE_UNKNOWN;
 
   if (self->animated_button == NULL)
     return;
@@ -239,10 +247,42 @@ set_install_btn_tooltip (BzInstallControls *self)
   if (self->group != NULL &&
       bz_entry_group_get_apt_alternative (self->group, &package, &reason))
     {
-      tooltip = g_strdup_printf (_ ("Also in apt as %s: %s\n"
-                                    "To install that version instead, run:\n"
-                                    "sudo apt install %s"),
-                                 package, reason, package);
+      bz_entry_group_get_apt_candidate (self->group, &state, &candidate_version,
+                                        &installed_version, &source);
+
+      if (state == BZ_APT_CANDIDATE_READY)
+        {
+          if (source != NULL)
+            tooltip = g_strdup_printf (_ ("Also in apt as %s %s: %s\n"
+                                          "From %s\n"
+                                          "To install that version instead, run:\n"
+                                          "sudo apt install %s"),
+                                       package, candidate_version, reason,
+                                       source, package);
+          else
+            tooltip = g_strdup_printf (_ ("Also in apt as %s %s: %s\n"
+                                          "To install that version instead, run:\n"
+                                          "sudo apt install %s"),
+                                       package, candidate_version, reason, package);
+        }
+      else if (state == BZ_APT_CANDIDATE_NONE)
+        tooltip = g_strdup_printf (_ ("Also in apt as %s: %s\n"
+                                      "apt has no installable %s candidate on this machine, "
+                                      "so there is no command to offer."),
+                                   package, reason, package);
+      else
+        tooltip = g_strdup_printf (_ ("Also in apt as %s: %s\n"
+                                      "Bazaar cannot check apt on this machine, "
+                                      "so there is no command to offer."),
+                                   package, reason);
+
+      if (installed_version != NULL &&
+          bz_entry_group_get_removable (self->group) > 0)
+        tooltip = g_strdup_printf ("%s\n%s", tooltip,
+                                   _("Launch and Remove act on the Flatpak build only; "
+                                     "the apt build is a separate package on this machine "
+                                     "and keeps its own profile; switching formats does not "
+                                     "move data between them."));
     }
 
   gtk_widget_set_tooltip_text (self->animated_button, tooltip);

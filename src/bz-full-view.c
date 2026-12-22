@@ -235,17 +235,34 @@ apt_alternative_exists (gpointer    object,
 
 /*
  * Only names the apt build as something the user may prefer and run themselves;
- * Bazaar never installs it, so the label must not read as if it had.
+ * Bazaar never installs it, so the label must not read as if it had. The
+ * candidate version and source are named only when this machine's apt
+ * actually answers, and the rationale stays even when it cannot.
  */
 static char *
 format_apt_alternative_label (gpointer    object,
                               BzEntryGroup *group)
 {
-  g_autofree char *package = NULL;
-  g_autofree char *reason  = NULL;
+  g_autofree char *package           = NULL;
+  g_autofree char *reason            = NULL;
+  g_autofree char *candidate_version = NULL;
+  g_autofree char *installed_version = NULL;
+  g_autofree char *source            = NULL;
+  BzAptCandidateState state          = BZ_APT_CANDIDATE_UNKNOWN;
 
   if (group == NULL || !bz_entry_group_get_apt_alternative (group, &package, &reason))
     return g_strdup ("");
+
+  bz_entry_group_get_apt_candidate (group, &state, &candidate_version,
+                                    &installed_version, &source);
+
+  if (state == BZ_APT_CANDIDATE_READY && source != NULL)
+    return g_strdup_printf (_ ("Also in apt as %s %s from %s: %s"),
+                            package, candidate_version, source, reason);
+
+  if (state == BZ_APT_CANDIDATE_READY)
+    return g_strdup_printf (_ ("Also in apt as %s %s: %s"),
+                            package, candidate_version, reason);
 
   return g_strdup_printf (_ ("Also in apt as %s: %s"), package, reason);
 }

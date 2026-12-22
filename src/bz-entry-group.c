@@ -768,6 +768,25 @@ bz_entry_group_get_apt_alternative (BzEntryGroup *self,
   return bz_apt_alternative_lookup (id, package, reason);
 }
 
+gboolean
+bz_entry_group_get_apt_candidate (BzEntryGroup       *self,
+                                  BzAptCandidateState *state,
+                                  char              **candidate_version,
+                                  char              **installed_version,
+                                  char              **source)
+{
+  g_autofree char *package = NULL;
+  g_autofree char *reason  = NULL;
+
+  g_return_val_if_fail (BZ_IS_ENTRY_GROUP (self), FALSE);
+
+  if (!bz_entry_group_get_apt_alternative (self, &package, &reason))
+    return FALSE;
+
+  return bz_apt_candidate_check (package, state, candidate_version,
+                                 installed_version, source);
+}
+
 guint64
 bz_entry_group_get_installed_size (BzEntryGroup *self)
 {

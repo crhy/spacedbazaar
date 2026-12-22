@@ -54,4 +54,37 @@ bz_apt_alternative_lookup (const char *app_id,
                            char      **package,
                            char     **reason);
 
+/*
+ * What this machine's apt can say about a package right now. The check asks
+ * apt itself (through flatpak-spawn --host, read-only), so a machine without
+ * apt or with stale lists answers UNKNOWN or NONE instead of guessing.
+ */
+typedef enum
+{
+  /* apt could not be asked on this machine, or answered nothing. */
+  BZ_APT_CANDIDATE_UNKNOWN = 0,
+  /* apt answered: the package is known, but nothing is installable here. */
+  BZ_APT_CANDIDATE_NONE,
+  /* apt answered: an installable candidate exists for this machine. */
+  BZ_APT_CANDIDATE_READY,
+} BzAptCandidateState;
+
+/*
+ * Check whether `package` has an installable candidate on this machine.
+ *
+ * When apt answers, TRUE is returned and `state` receives READY or NONE;
+ * `candidate_version` receives the candidate (READY only), `installed_version`
+ * the apt build when it is installed on this machine, and `source` the first
+ * package origin apt lists. When apt cannot be asked, FALSE is returned and
+ * nothing is written. Any out-parameter may be NULL.
+ *
+ * This only reads apt's metadata; Bazaar still never installs the package.
+ */
+gboolean
+bz_apt_candidate_check (const char          *package,
+                        BzAptCandidateState *state,
+                        char               **candidate_version,
+                        char               **installed_version,
+                        char               **source);
+
 G_END_DECLS

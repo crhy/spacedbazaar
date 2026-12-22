@@ -827,3 +827,30 @@ This is also valid:
 ```
 
 (I just used google translate for these, sorry if they are bad)
+
+## Community Voting
+
+`scripts/spacedbazaar_votes.py` keeps an end-user vote ledger for the curated
+catalog entirely offline. The ledger is a hash-chained JSONL file
+(`bazaar-votes.jsonl` by default): every entry carries its own HMAC signature
+under the voter's 64-hex identity key and the digest of the previous entry, so
+a tampered ledger fails to load.
+
+- `record` accepts one vote per identity per catalogued app. Rejections are
+  recorded with a stable reason code (`invalid-identity`, `invalid-app-id`,
+  `unknown-app`, `invalid-timestamp`, `invalid-stake-attestation`,
+  `duplicate-voter`) instead of being dropped silently.
+- CoinKitty is a reputation signal, not pay-to-rank: a stake attestation
+  (`{"coinkitty": {"tier": "supporter"}}`) scales the vote weight
+  (plain 1, supporter 3, patron 10) and nothing else. Only the tier is stored;
+  balances and account details never enter the ledger.
+- `appeal` lets a maintainer key reinstate one rejected vote.
+- `ranking` prints a deterministic JSON ranking of every catalogued app,
+  sorted by weight then app id; apps with zero votes are listed too.
+
+Voting is fully optional: the catalog, the `spaced-github` remote, and every
+install behave exactly the same with an empty or missing ledger. Privacy: the
+ledger stores only the identity key, the app id, the stake tier, the timestamp,
+and the verdict - no IP addresses, device ids, names, or balances. Opt-in
+install metrics and the identity/moderation/appeals phase beyond maintainer
+reinstatement are future slices (spacedbazaar#10).

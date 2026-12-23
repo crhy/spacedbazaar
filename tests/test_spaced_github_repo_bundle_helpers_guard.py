@@ -193,7 +193,7 @@ class DownloadAssetTests(BundleHelperGuardTests):
         target = cache_dir / "42-cat.flatpak"
         target.write_bytes(payload)
         result = repo.download_asset(self.asset(payload), cache_dir)
-        self.assertEqual(result, target)
+        self.assertEqual(result, (target, repo.CACHE_SOURCE))
         self.assertEqual(recorder.calls, [])
         self.assertEqual(target.read_bytes(), payload)
 
@@ -204,7 +204,7 @@ class DownloadAssetTests(BundleHelperGuardTests):
         self.addCleanup(tmp.cleanup)
         result = repo.download_asset(self.asset(payload), cache_dir)
         target = cache_dir / "42-cat.flatpak"
-        self.assertEqual(result, target)
+        self.assertEqual(result, (target, repo.ORIGIN_SOURCE))
         self.assertTrue(target.is_file())
         self.assertEqual(target.read_bytes(), payload)
         self.assertFalse((cache_dir / ".42-cat.flatpak.partial").exists())
@@ -230,7 +230,7 @@ class DownloadAssetTests(BundleHelperGuardTests):
             str(caught.exception),
             f"cannot download {self.DOWNLOAD_URL}: disk gone",
         )
-        self.assertIs(caught.exception.__cause__, error)
+        self.assertIs(caught.exception.__cause__.__cause__, error)
         self.assertFalse((cache_dir / ".42-cat.flatpak.partial").exists())
         self.assertFalse((cache_dir / "42-cat.flatpak").exists())
         self.assertEqual(len(recorder.calls), 1)
@@ -292,7 +292,7 @@ class DownloadAssetTests(BundleHelperGuardTests):
         target = cache_dir / "42-cat.flatpak"
         target.write_bytes(b"stale")
         result = repo.download_asset(self.asset(payload), cache_dir)
-        self.assertEqual(result, target)
+        self.assertEqual(result, (target, repo.ORIGIN_SOURCE))
         self.assertEqual(len(recorder.calls), 1)
         self.assertEqual(target.read_bytes(), payload)
         self.assertFalse((cache_dir / ".42-cat.flatpak.partial").exists())

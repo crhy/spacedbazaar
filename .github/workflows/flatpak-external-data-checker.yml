@@ -20,6 +20,9 @@ jobs:
         with:
           ref: ${{ matrix.branch }}
 
+      - name: Record update branches before
+        run: git ls-remote --heads origin 'refs/heads/update-main-*' | cut -f1 | sort > /tmp/refs-before.txt
+
       - uses: docker://ghcr.io/flathub/flatpak-external-data-checker:latest
         env:
           GIT_AUTHOR_NAME: Flatpak External Data Checker
@@ -30,3 +33,38 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         with:
           args: --update --never-fork --require-important-update build-aux/flatpak/io.github.crhy.SpacedBazaar.json
+
+      # An update branch that cannot build is worse than no update: close it and
+      # say which build module is missing instead of leaving it open.
+      - name: Build new update branches, report what is missing
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          git ls-remote --heads origin 'refs/heads/update-main-*' | cut -f1 | sort > /tmp/refs-after.txt
+          comm -13 /tmp/refs-before.txt /tmp/refs-after.txt > /tmp/refs-new.txt
+          while read -r sha; do
+            [ -n "$sha" ] || continue
+            br=$(git ls-remote --heads origin | grep -m1 "^$sha" | cut -f2)
+            echo "Checking $br ($sha)"
+            git fetch -q origin "$br"
+            git checkout -q FETCH_HEAD
+            log="build-$br.log"
+            docker run --privileged -v "$PWD:/src" -w /src \
+              ghcr.io/flathub-infra/flatpak-github-actions:gnome-50 \
+              flatpak-builder --repo=/tmp/fbrepo /tmp/fbbuild \
+              build-aux/flatpak/io.github.crhy.SpacedBazaar.json > "$log" 2>&1
+            rc=$?
+            if [ "$rc" -ne 0 ]; then
+              missing=$(grep -o "No module named '[^']*'" "$log" | sort -u | sed "s/No module named '//; s/'//" | tr '\n' ' ')
+              mod=$(grep -o "Error: module [^:]*:" "$log" | head -1 | sed 's/Error: module //; s/:$//')
+              msg="Update branch $br cannot build: module ${mod:-unknown} fails; missing build modules: ${missing:-unknown}. Add them as pinned sources (python3-build-tools) or use wheels."
+              echo "::error::$msg"
+              echo "$msg" >> "$GITHUB_STEP_SUMMARY"
+              pr=$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$br" --state open --json number --jq '.[0].number' || true)
+              if [ -n "$pr" ]; then
+                gh pr close "$pr" --comment "$msg" --repo "$GITHUB_REPOSITORY"
+              fi
+              git push -q origin --delete "$br"
+              exit 1
+            fi
+          done < /tmp/refs-new.txt

@@ -41,6 +41,14 @@
   table and fails when a pin is half-moved (a new tag left with the old commit, or
   the reverse), so a dependency update can no longer land halfway (#34). The
   manifest itself keeps main's newer ostree `v2026.7` and polkit `128`.
+- Curation review queue (crhy/spacedbazaar#10): `scripts/spaced_github_repo.py
+  candidates` classifies every GitHub release fixture as `already-catalogued`,
+  `reviewable` or `rejected` with a stable reason code, so curation scales by
+  showing a human the evidence instead of trusting a `.flatpak` filename. The
+  report carries no install, download, or command field: the tool never installs
+  what nobody reviewed, matching the catalog policy
+  `unverified_github_assets: never-install-automatically`. It is the maintainer
+  half of #10; the end-user half is the vote ledger above.
 
 ## 0.1.16 (2026-11-26)
 

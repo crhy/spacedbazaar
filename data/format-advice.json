@@ -7,6 +7,42 @@
       "pick": "appimage",
       "appimage_repo": "freecad/freecad",
       "reason": "Runs best on Spaced. The Flatpak version freezes on this desktop."
+    },
+    {
+      "app_id": "org.bleachbit.BleachBit",
+      "pick": "apt",
+      "apt_package": "bleachbit",
+      "reason": "Cleaning files outside the sandbox is the whole point of this app, and the Flatpak build cannot reach them"
+    },
+    {
+      "app_id": "org.gimp.GIMP",
+      "pick": "apt",
+      "apt_package": "gimp",
+      "reason": "Scripts and extensions you install land in system GIMP folders that the Flatpak build never reads"
+    },
+    {
+      "app_id": "org.inkscape.Inkscape",
+      "pick": "apt",
+      "apt_package": "inkscape",
+      "reason": "Uses the system's fonts, colour profiles and extension scripts that the Flatpak build re-bundles without"
+    },
+    {
+      "app_id": "org.audacityteam.Audacity",
+      "pick": "apt",
+      "apt_package": "audacity",
+      "reason": "Talks to the host's audio devices and needs the system's ALSA and LADSPA plugins to work as expected"
+    },
+    {
+      "app_id": "org.ardour.Ardour",
+      "pick": "apt",
+      "apt_package": "ardour",
+      "reason": "Records through the host's audio interfaces, so it wants the system's drivers rather than a re-bundled set"
+    },
+    {
+      "app_id": "org.videolan.VLC",
+      "pick": "apt",
+      "apt_package": "vlc",
+      "reason": "Plays files and devices outside the sandbox and re-bundles the codecs the system already provides"
     }
   ]
 }

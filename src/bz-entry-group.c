@@ -787,14 +787,42 @@ bz_entry_group_get_format_choice (BzEntryGroup *self,
 
   advice = bz_format_advice_lookup (app_id);
 
-  offers[BZ_FORMAT_CHOICE_FORMAT_APT] = (BzFormatChoiceOffer) {
-    BZ_FORMAT_CHOICE_FORMAT_APT,
-    advice != NULL && advice->apt_package != NULL,
-    advice != NULL && advice->apt_package != NULL
-      ? bz_format_choice_apt_package_is_installed (advice->apt_package)
-      : FALSE,
-    NULL,
-  };
+  /*
+   * The apt build is offered only when this machine's apt can actually
+   * install it: a package apt knows about but has no candidate for (the shape
+   * a stale package list has) is not a build the user can get here. When apt
+   * cannot be asked at all the curated package stays offered, and the offer
+   * line says why there is no command.
+   */
+  if (advice != NULL && advice->apt_package != NULL)
+    {
+      const BzAptCandidate *apt = bz_format_choice_apt_candidate (
+        advice->apt_package);
+
+      offers[BZ_FORMAT_CHOICE_FORMAT_APT] = (BzFormatChoiceOffer) {
+        BZ_FORMAT_CHOICE_FORMAT_APT,
+        apt == NULL || apt->state != BZ_APT_CANDIDATE_NONE,
+        apt != NULL && apt->state != BZ_APT_CANDIDATE_UNKNOWN
+          ? apt->installed_version != NULL
+          : bz_format_choice_apt_package_is_installed (advice->apt_package),
+        apt != NULL && apt->state == BZ_APT_CANDIDATE_READY
+          ? apt->candidate_version
+          : NULL,
+        0,
+        apt != NULL ? apt->source : NULL,
+      };
+    }
+  else
+    {
+      offers[BZ_FORMAT_CHOICE_FORMAT_APT] = (BzFormatChoiceOffer) {
+        BZ_FORMAT_CHOICE_FORMAT_APT,
+        FALSE,
+        FALSE,
+        NULL,
+        0,
+        NULL,
+      };
+    }
 
   ui_entry = bz_entry_group_dup_ui_entry (self);
   if (ui_entry != NULL)

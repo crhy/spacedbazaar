@@ -58,7 +58,34 @@ typedef struct
   gboolean installed;
   const char *version;
   gint64 download_size;
+  /* where the build comes from, when that is known: the apt suite and
+     architecture apt itself names, NULL otherwise */
+  const char *source;
 } BzFormatChoiceOffer;
+
+/*
+ * What this machine's apt can say about a package right now. The check asks
+ * apt itself through flatpak-spawn --host, read-only, and the answer is kept
+ * for the session: a machine without apt, or one whose lists are too stale to
+ * name a candidate, answers UNKNOWN or NONE instead of a guess.
+ */
+typedef enum
+{
+  /* apt could not be asked on this machine, or answered nothing. */
+  BZ_APT_CANDIDATE_UNKNOWN = 0,
+  /* apt answered: the package is known, but nothing is installable here. */
+  BZ_APT_CANDIDATE_NONE,
+  /* apt answered: an installable candidate exists for this machine. */
+  BZ_APT_CANDIDATE_READY,
+} BzAptCandidateState;
+
+typedef struct
+{
+  BzAptCandidateState state;
+  char *candidate_version;
+  char *installed_version;
+  char *source;
+} BzAptCandidate;
 
 /*
  * One curated line of advice from data/format-advice.json: which build to
@@ -143,6 +170,33 @@ bz_format_advice_lookup (const char *app_id);
  */
 gboolean
 bz_format_choice_apt_package_is_installed (const char *package);
+
+/*
+ * Ask this machine's apt what it can install for `package`, read-only, and
+ * keep the answer for the session: the app page asks for it several times
+ * while it is on screen. The host is reached the way the rest of Bazaar
+ * reaches it, through flatpak-spawn --host.
+ *
+ * The returned pointer is owned by this module and stays valid for the
+ * session. `state` is READY when apt names an installable candidate for this
+ * machine's architecture, NONE when apt answered and nothing is installable
+ * here (the shape a stale package list has), and UNKNOWN when apt could not
+ * be asked at all. `candidate_version` is set only for READY,
+ * `installed_version` when the apt build is already on this machine, and
+ * `source` the first package origin apt lists, which names the suite, the
+ * component and the architecture. Bazaar still never installs the package.
+ */
+const BzAptCandidate *
+bz_format_choice_apt_candidate (const char *package);
+
+/*
+ * The apt build's offer line for the app page: what this machine's apt can
+ * install, where it comes from, and the exact command the user runs. When apt
+ * cannot resolve the package the rationale stays and the line says why there
+ * is no command. Newly allocated, never NULL for a named package.
+ */
+char *
+bz_format_choice_apt_offer (const char *package);
 
 BzFormatChoice *
 bz_format_choice_new (void);

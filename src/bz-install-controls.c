@@ -276,6 +276,29 @@ set_install_btn_tooltip (BzInstallControls *self)
                                 ? _ ("That build runs sandboxed.")
                                 : _ ("That build is not sandboxed."));
 
+  /* the apt build is installed by the user, not by Bazaar: the tooltip names
+     what this machine's apt can install and the exact command to run */
+  if (pick == BZ_FORMAT_CHOICE_FORMAT_APT)
+    {
+      const BzFormatAdvice *advice = bz_format_advice_lookup (
+        bz_entry_group_get_id (self->group));
+      g_autofree char *apt_offer = NULL;
+
+      if (advice != NULL && advice->apt_package != NULL)
+        {
+          apt_offer = bz_format_choice_apt_offer (advice->apt_package);
+
+          if (apt_offer != NULL && *apt_offer != '\0')
+            {
+              g_autofree char *with_offer =
+                  g_strdup_printf ("%s\n\n%s", tooltip, apt_offer);
+
+              g_free (tooltip);
+              tooltip = g_steal_pointer (&with_offer);
+            }
+        }
+    }
+
   gtk_widget_set_tooltip_text (self->animated_button, tooltip);
 }
 

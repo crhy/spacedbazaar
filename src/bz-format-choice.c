@@ -433,6 +433,201 @@ bz_format_choice_apt_package_is_installed (const char *package)
   return g_file_test (path, G_FILE_TEST_EXISTS);
 }
 
+/*
+ * The answer apt gave for one package, kept for the session: the app page asks
+ * for it several times while it is on screen, and the question is answered the
+ * same way every time.
+ */
+static GMutex apt_candidate_mutex = { 0 };
+static GHashTable *apt_candidates = NULL;
+
+static void
+free_apt_candidate (gpointer value)
+{
+  BzAptCandidate *candidate = value;
+
+  if (candidate == NULL)
+    return;
+
+  g_free (candidate->candidate_version);
+  g_free (candidate->installed_version);
+  g_free (candidate->source);
+  g_free (candidate);
+}
+
+static BzAptCandidateState
+bz_apt_policy_parse (const char *output,
+                     char      **candidate_version,
+                     char      **installed_version,
+                     char      **source);
+
+/*
+ * Ask this machine's apt what it can install, read-only. apt-cache policy
+ * needs no privilege; the host is reached the way the rest of Bazaar reaches
+ * it, through flatpak-spawn --host. A machine without apt, or one whose lists
+ * are too stale to name a candidate, gets NONE or UNKNOWN instead of a guess.
+ */
+static BzAptCandidateState
+bz_apt_ask (const char *package,
+            char      **candidate_version,
+            char      **installed_version,
+            char      **source)
+{
+  g_autofree char *cmdline     = NULL;
+  g_autofree char *stdout_text = NULL;
+  g_autofree char *stderr_text = NULL;
+  gint             exit_status = 0;
+  GError          *local_error = NULL;
+
+#ifdef SANDBOXED_LIBFLATPAK
+  cmdline = g_strdup_printf ("flatpak-spawn --host apt-cache policy %s", package);
+#else
+  cmdline = g_strdup_printf ("apt-cache policy %s", package);
+#endif
+
+  if (!g_spawn_command_line_sync (cmdline, &stdout_text, &stderr_text,
+                                  &exit_status, &local_error))
+    return BZ_APT_CANDIDATE_UNKNOWN;
+
+  if (exit_status != 0 || stdout_text == NULL || *stdout_text == '\0')
+    return BZ_APT_CANDIDATE_UNKNOWN;
+
+  return bz_apt_policy_parse (stdout_text, candidate_version,
+                              installed_version, source);
+}
+
+/*
+ * Read the `apt-cache policy` answer: the Installed and Candidate lines and
+ * the first origin line of the version table ("NNN uri suite/component arch
+ * Packages"). "(none)" means apt has nothing for that slot; no Candidate line
+ * at all means apt did not really answer.
+ */
+static BzAptCandidateState
+bz_apt_policy_parse (const char *output,
+                     char      **candidate_version,
+                     char      **installed_version,
+                     char      **source)
+{
+  BzAptCandidateState result = BZ_APT_CANDIDATE_UNKNOWN;
+  gboolean            saw_candidate = FALSE;
+  g_auto (GStrv)      lines = NULL;
+
+  lines = g_strsplit (output, "\n", -1);
+
+  for (gsize i = 0; lines[i] != NULL; i++)
+    {
+      const char *line = lines[i];
+
+      if (g_str_has_prefix (line, "  Installed: "))
+        {
+          g_autofree char *version = g_strdup (line + strlen ("  Installed: "));
+
+          g_strstrip (version);
+          if (installed_version != NULL)
+            *installed_version = g_strcmp0 (version, "(none)") == 0
+                                   ? NULL
+                                   : g_steal_pointer (&version);
+        }
+      else if (g_str_has_prefix (line, "  Candidate: "))
+        {
+          g_autofree char *version = g_strdup (line + strlen ("  Candidate: "));
+
+          g_strstrip (version);
+          saw_candidate = TRUE;
+          if (g_strcmp0 (version, "(none)") == 0)
+            result = BZ_APT_CANDIDATE_NONE;
+          else
+            {
+              result = BZ_APT_CANDIDATE_READY;
+              if (candidate_version != NULL)
+                *candidate_version = g_steal_pointer (&version);
+            }
+        }
+      else if (source == NULL && g_str_has_suffix (line, " Packages"))
+        {
+          const char     *start  = NULL;
+          g_autofree char *origin = NULL;
+
+          start = line;
+          while (*start == ' ' || *start == '\t')
+            start++;
+          while (g_ascii_isdigit (*start))
+            start++;
+          while (*start == ' ')
+            start++;
+
+          origin = g_strndup (start,
+                              strlen (line) - (start - line) - strlen (" Packages"));
+          g_strstrip (origin);
+          if (*origin != '\0' && source != NULL)
+            *source = g_steal_pointer (&origin);
+        }
+    }
+
+  if (!saw_candidate)
+    return BZ_APT_CANDIDATE_UNKNOWN;
+
+  return result;
+}
+
+const BzAptCandidate *
+bz_format_choice_apt_candidate (const char *package)
+{
+  g_autoptr (GMutexLocker) locker = NULL;
+  BzAptCandidate *cached = NULL;
+
+  if (package == NULL || package[0] == '\0')
+    return NULL;
+
+  locker = g_mutex_locker_new (&apt_candidate_mutex);
+
+  if (apt_candidates == NULL)
+    apt_candidates = g_hash_table_new_full (g_str_hash, g_str_equal, g_free,
+                                            (GFreeFunc) free_apt_candidate);
+
+  cached = g_hash_table_lookup (apt_candidates, package);
+  if (cached != NULL)
+    return cached;
+
+  cached = g_new0 (BzAptCandidate, 1);
+  cached->state = bz_apt_ask (package, &cached->candidate_version,
+                              &cached->installed_version, &cached->source);
+
+  g_hash_table_replace (apt_candidates, g_strdup (package), cached);
+
+  return cached;
+}
+
+char *
+bz_format_choice_apt_offer (const char *package)
+{
+  const BzAptCandidate *candidate = bz_format_choice_apt_candidate (package);
+
+  if (candidate == NULL)
+    return g_strdup ("");
+
+  if (candidate->state == BZ_APT_CANDIDATE_NONE)
+    return g_strdup_printf (_ ("apt has no installable %s candidate on this "
+                               "machine, so there is no command to offer"),
+                            package);
+
+  if (candidate->state == BZ_APT_CANDIDATE_UNKNOWN)
+    return g_strdup_printf (_ ("Bazaar cannot check apt on this machine, so "
+                               "there is no command to offer %s"),
+                            package);
+
+  return g_strdup_printf (_ ("Also in apt as %s %s from %s.\n"
+                             "To install that version instead, run:\n"
+                             "sudo apt install %s"),
+                          package,
+                          candidate->candidate_version != NULL
+                            ? candidate->candidate_version
+                            : "",
+                          candidate->source != NULL ? candidate->source
+                                                   : _("this machine's apt"),
+                          package);
+}
+
 const BzFormatAdvice *
 bz_format_advice_lookup (const char *app_id)
 {
@@ -563,6 +758,8 @@ bz_format_choice_evaluate (const char *app_id,
   g_autoptr (BzFormatChoice) choice = NULL;
   const BzFormatAdvice *advice = NULL;
   g_autofree char *newest = NULL;
+  g_autofree char *installed_labels = NULL;
+  guint n_installed = 0;
   gint64 smallest_size = 0;
   BzFormatChoiceFormat pick = BZ_FORMAT_CHOICE_FORMAT_INVALID;
   gint best_score = G_MININT;
@@ -696,6 +893,7 @@ bz_format_choice_evaluate (const char *app_id,
       const char *label = bz_format_choice_format_label (format);
       g_autofree char *version = NULL;
       g_autofree char *size = NULL;
+      g_autofree char *source = NULL;
       g_autofree char *line = NULL;
 
       if (offer != NULL && format == choice->pick)
@@ -727,7 +925,13 @@ bz_format_choice_evaluate (const char *app_id,
                ? g_strdup_printf (", %s", g_format_size ((guint64) offer->download_size))
                : g_strdup ("");
 
-      line = g_strdup_printf ("%s: %s, %s%s%s",
+      /* where the build comes from, when apt named it: the suite, the
+         component and the architecture the candidate is for */
+      source = offer->source != NULL
+                 ? g_strdup_printf (_ (", from %s"), offer->source)
+                 : g_strdup ("");
+
+      line = g_strdup_printf ("%s: %s, %s%s%s%s",
                               label,
                               offer->installed ? _ ("already installed")
                                                : _ ("not installed"),
@@ -735,13 +939,41 @@ bz_format_choice_evaluate (const char *app_id,
                                 ? _ ("sandboxed")
                                 : _ ("not sandboxed"),
                               size,
-                              version);
+                              version,
+                              source);
 
       choice->lines[i] = g_steal_pointer (&line);
 
-      if (offer->installed && choice->installed_note == NULL)
-        choice->installed_note = g_strdup_printf (_ ("Installed as %s"), label);
+      if (offer->installed)
+        {
+          n_installed++;
+
+          if (installed_labels == NULL)
+            installed_labels = g_strdup (label);
+          else
+            {
+              g_autofree char *joined = g_strdup_printf ("%s and %s",
+                                                         installed_labels, label);
+              g_free (installed_labels);
+              installed_labels = g_steal_pointer (&joined);
+            }
+        }
     }
+
+  /*
+   * Name every installed build. When there is more than one, say which one the
+   * page's Launch and Remove buttons act on, and that the builds keep their own
+   * data: switching formats does not move a profile between them.
+   */
+  if (installed_labels != NULL && n_installed > 1)
+    choice->installed_note = g_strdup_printf (
+        _ ("Installed as %s. Launch and Remove act on the Flatpak build; the "
+           "other build is a separate package on this machine and keeps its own "
+           "data, and switching formats does not move it between them."),
+        installed_labels);
+  else if (installed_labels != NULL)
+    choice->installed_note = g_strdup_printf (_ ("Installed as %s"),
+                                              installed_labels);
 
   /*
    * The reason is user wording, never the working-out: what the user gets

@@ -2,6 +2,17 @@
 
 ## Unreleased
 
+- The apt build is checked against the machine before it is offered
+  (spacedbazaar#27). Bazaar asks `apt-cache policy` through
+  `flatpak-spawn --host`, read-only, and keeps the answer for the session: the
+  offer names the candidate version and the suite it comes from and hands the
+  user the exact `sudo apt install` command, a package apt knows but cannot
+  install keeps the rationale with no command, and a machine whose apt cannot be
+  asked says so instead of guessing. Six curated applications now prefer the apt
+  build with a concrete reason (BleachBit, GIMP, Inkscape, Audacity, Ardour,
+  VLC). When both builds are installed the page names both, says Launch and
+  Remove act on the Flatpak build, and that switching formats does not move a
+  profile between them.
 - Added `scripts/spacedbazaar_votes.py`: an offline, hash-chained end-user vote
   ledger for the curated catalog (spacedbazaar#10). One vote per identity per
   app, CoinKitty stake tiers scale vote weight (a reputation signal, not

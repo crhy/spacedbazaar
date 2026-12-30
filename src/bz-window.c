@@ -669,9 +669,22 @@ action_install_format (GtkWidget  *widget,
         break;
 
       case BZ_FORMAT_CHOICE_FORMAT_APT:
-        adw_toast_overlay_add_toast (
-            self->toasts,
-            adw_toast_new (_ ("The apt build is named here for comparison, but Bazaar cannot install system packages yet: it never touches the system package manager")));
+        {
+          /* Bazaar never runs the system package manager: the toast hands the
+             user the exact command, with the candidate apt offers and where it
+             comes from, and says why there is none when apt cannot resolve it */
+          const BzFormatAdvice *apt_advice = bz_format_advice_lookup (id);
+          g_autofree char *message = NULL;
+
+          message = apt_advice != NULL && apt_advice->apt_package != NULL
+                      ? bz_format_choice_apt_offer (apt_advice->apt_package)
+                      : g_strdup (_ ("The apt build is named here for comparison, "
+                                     "but Bazaar cannot install system packages "
+                                     "yet: it never touches the system package "
+                                     "manager"));
+
+          adw_toast_overlay_add_toast (self->toasts, adw_toast_new (message));
+        }
         break;
 
       default:

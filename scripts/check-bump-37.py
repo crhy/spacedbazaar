@@ -8,8 +8,8 @@ access and fails (non-zero exit) unless:
       commit 7a986ba376d9e2fd8857b0afcdf5d171ef733b1f,
   (b) the python3-babel pypi file source url ends with babel-2.19.0.tar.gz
       and its sha256 is fddd2cbbbac7c299af3c2880be23609c331bd94f0912baca6cb0abfe054dfc27,
-  (c) the ostree tag is still v2026.4 and the polkit tag is still 127 (those
-      two bumps belong to strata/f098-spacedbazaar-ostree-polkit-pins),
+  (c) the ostree tag is still v2026.7 and the polkit tag is still 128 (the #34
+      bumps landed on main),
   (d) every other x-checker-data source (md4c, xdg-dbus-proxy, bubblewrap,
       pyparsing, flit_core) is unchanged.
 """
@@ -32,9 +32,9 @@ FLATPAK_COMMIT = "7a986ba376d9e2fd8857b0afcdf5d171ef733b1f"
 BABEL_URL_SUFFIX = "babel-2.19.0.tar.gz"
 BABEL_SHA256 = "fddd2cbbbac7c299af3c2880be23609c331bd94f0912baca6cb0abfe054dfc27"
 
-# Left for strata/f098-spacedbazaar-ostree-polkit-pins; must stay put here.
-OSTREE_TAG = "v2026.4"
-POLKIT_TAG = "127"
+# The #34 bumps landed on main; these tags must stay put.
+OSTREE_TAG = "v2026.7"
+POLKIT_TAG = "128"
 
 # Issue #37 does not touch these x-checker-data sources; they must be unchanged.
 UNCHANGED_GIT = {
@@ -44,8 +44,8 @@ UNCHANGED_GIT = {
 }
 UNCHANGED_FILE_URLS = [
     (
-        "pyparsing-3.3.3.tar.gz",
-        "928ae7e20211f3b6f3915a72f06a0cfd29ab9d24279dd6346b6b1a7146397d36",
+        "pyparsing-3.3.4.tar.gz",
+        "dc235457bb2f8ec8dd7c902195634c4287a65c7a8cd616570a530538299fc260",
     ),
     (
         "flit_core-3.12.0.tar.gz",
@@ -171,7 +171,7 @@ def main(argv: list[str]) -> int:
         for reason in failures:
             print(f"check-bump-37: FAIL: {reason}", file=sys.stderr)
         return 1
-    print("flatpak 1.18.6 and babel 2.19.0 pinned; ostree/polkit left for f098.")
+    print("flatpak 1.18.6 and babel 2.19.0 pinned; ostree v2026.7 and polkit 128 unchanged.")
     return 0
 
 

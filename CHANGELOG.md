@@ -15,6 +15,16 @@
   size and SHA-256 before it is kept, rejections are recorded and the signed origin
   is always tried last, and the shipped catalog keeps `policy.peer_fetch: "off"`
   with `"peers": []` so today's installs are unchanged.
+- The signed app catalog now lists the rhYciv captures: the original
+  "create or load an empire" main-menu shot and the six gameplay captures added
+  for #17, all pinned to the one commit that carries them (#17).
+- Every screenshot this repository hosts for itself is verified before
+  publication: the pinned commit must exist here, the path must live under
+  `screenshots/` and be present in that commit, the pin must name an exact
+  commit SHA rather than a moving ref, and the bytes at that commit must still
+  hash to the recorded SHA-256. A pin the repository cannot serve now stops the
+  build before anything is staged, imported or signed, instead of shipping a
+  broken tile to every installed Spaced Linux system (#17).
 
 ## 0.1.16 (2026-11-26)
 

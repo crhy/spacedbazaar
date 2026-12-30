@@ -35,6 +35,12 @@
   gallery next to the September one, and `bazaar-light.png` left it. No screenshot
   was recoloured, the Flathub pin commit is unchanged and the signed app catalog
   is untouched.
+- The bundled runtime pins are now reviewed as a pair: `catalog/flatpak-pins.json`
+  records the tag and the full 40-character commit of every git source the Flatpak
+  External Data Checker may move, and `scripts/check-flatpak-pins.py` prints the
+  table and fails when a pin is half-moved (a new tag left with the old commit, or
+  the reverse), so a dependency update can no longer land halfway (#34). The
+  manifest itself keeps main's newer ostree `v2026.7` and polkit `128`.
 
 ## 0.1.16 (2026-11-26)
 

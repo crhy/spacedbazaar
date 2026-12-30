@@ -25,6 +25,16 @@
   hash to the recorded SHA-256. A pin the repository cannot serve now stops the
   build before anything is staged, imported or signed, instead of shipping a
   broken tile to every installed Spaced Linux system (#17).
+- The published screenshot set is now measured instead of eyeballed (#15):
+  `scripts/check-screenshot-mix.py` reads the README gallery and the `<image>`
+  pins in `data/io.github.crhy.SpacedBazaar.metainfo.xml.in`, decodes each PNG
+  with `scripts/png_luminance.py` (standard library only, no PIL) and fails when
+  fewer than half of the captures fall below a mean Rec.709 luminance of 0.50.
+  The gallery runs 5 of 7 dark: `search.png` became
+  `spaced-bazaar-search-dark-9.26.1.png`, the dark 9.26.1 capture joined the
+  gallery next to the September one, and `bazaar-light.png` left it. No screenshot
+  was recoloured, the Flathub pin commit is unchanged and the signed app catalog
+  is untouched.
 
 ## 0.1.16 (2026-11-26)
 
@@ -62,3 +72,4 @@
 - Seeded advice: FreeCAD is offered as the AppImage, because it "Runs best
   on Spaced. The Flatpak version freezes on this desktop." The
   Flatpak remains available as an explicit choice.
+

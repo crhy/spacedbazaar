@@ -8,6 +8,9 @@ GitHub-published SHA-256 digests, and bundles whose embedded identity matches
 the catalog before importing them into the repository. An opted-in peer mirror
 may only ever supply bytes: every candidate is verified against the origin's
 published size and SHA-256, and the signed origin is always the last resort.
+The ``candidates`` command turns release fixtures into a review queue: it records
+the evidence a person needs in order to curate at scale, and never an action to
+take.
 """
 
 from __future__ import annotations
@@ -50,6 +53,16 @@ PROVENANCE_FILENAME = "provenance.json"
 # A hostile peer must not be able to fill the cache: at most the advertised size
 # plus this fixed slack is ever written to disk.
 PEER_SLACK_BYTES = 64 * 1024
+# A screenshot URL that points back at this repository is a pin: it promises
+# that one commit holds one file with one digest. Only full commit SHAs are
+# accepted so the promise cannot drift with a moving branch.
+SELF_HOSTED_RAW_RE = re.compile(
+    r"^https://raw\.githubusercontent\.com/crhy/spacedbazaar/([^/]+)/(.+)$"
+)
+COMMIT_SHA_RE = re.compile(r"^[0-9a-f]{40}$")
+REPOSITORY_CHECKOUT = pathlib.Path(__file__).resolve().parents[1]
+
+FLATPAK_ASSET_SUFFIX = ".flatpak"
 
 
 class CatalogError(RuntimeError):
@@ -412,6 +425,151 @@ def select_release_asset(
     }
 
 
+CANDIDATE_REASONS = (
+    ("not a stable published release", "release-not-stable"),
+    ("must match exactly one", "exactly-one-flatpak-asset"),
+    ("is not fully uploaded", "asset-not-fully-uploaded"),
+    ("asset digest must be a non-empty string", "missing-github-sha256-digest"),
+    ("no valid GitHub SHA-256 digest", "missing-github-sha256-digest"),
+    ("has invalid size", "asset-size-invalid"),
+    ("has invalid ID", "asset-id-invalid"),
+    ("must be an HTTPS URL", "asset-download-url-not-https"),
+    ("outside its GitHub release path", "asset-download-url-outside-release"),
+)
+
+
+def _candidate_reason(message: str) -> str:
+    """Turn a guard message into a stable, greppable review-queue reason."""
+    for needle, code in CANDIDATE_REASONS:
+        if needle in message:
+            return f"{code}: {message}"
+    return f"release-rejected: {message}"
+
+
+def _candidate_view(release_value: Any, repository: str) -> dict[str, Any]:
+    """Read what a release fixture advertises, before the trust guards run."""
+    release = _require_mapping(release_value, f"latest release for {repository}")
+    assets = [
+        asset
+        for asset in _require_list(release.get("assets"), f"{repository} release assets")
+        if isinstance(asset, dict)
+        and isinstance(asset.get("name"), str)
+        and asset["name"].endswith(FLATPAK_ASSET_SUFFIX)
+    ]
+    if len(assets) != 1:
+        return {"asset": None, "app_id": None, "arch": None, "digest": None}
+    asset = assets[0]
+    name = asset["name"]
+    stem = name[: -len(FLATPAK_ASSET_SUFFIX)]
+    app_id, separator, remainder = stem.partition("-")
+    arch = remainder.rsplit("-", 1)[-1] if separator else ""
+    digest = asset.get("digest")
+    if isinstance(digest, str) and digest.startswith("sha256:"):
+        digest = digest[len("sha256:"):]
+    return {
+        "asset": name,
+        "app_id": app_id,
+        "arch": arch if arch in SUPPORTED_ARCHES else None,
+        "digest": digest if isinstance(digest, str) else "",
+    }
+
+
+def collect_candidates(
+    catalog: dict[str, Any],
+    metadata_dir: pathlib.Path,
+) -> list[dict[str, Any]]:
+    """Sort release fixtures into a human review queue without any network access.
+
+    Every entry is evidence for a person to read. Nothing here downloads, imports,
+    installs, or otherwise acts on a bundle: the catalog policy keeps unverified
+    GitHub assets at ``never-install-automatically``.
+    """
+    validate_catalog(catalog)
+    if not metadata_dir.is_dir():
+        raise CatalogError(f"release metadata directory is missing: {metadata_dir}")
+    descriptor_url = catalog["remote"]["descriptor_url"]
+    catalogued = {app["repository"].casefold(): app["id"] for app in catalog["apps"]}
+    candidates: list[dict[str, Any]] = []
+    for fixture in sorted(metadata_dir.glob("*.json")):
+        repository = fixture.stem.replace("__", "/", 1)
+        candidate = {
+            "repository": repository,
+            "app_id": "",
+            "asset": "",
+            "arch": "",
+            "digest": "",
+            "state": "rejected",
+            "reason": "",
+            "descriptor_url": descriptor_url,
+        }
+        if not REPOSITORY_RE.fullmatch(repository):
+            candidate["reason"] = (
+                "rejected-repository: only repositories published by the curated "
+                f"publisher are candidates: {repository}"
+            )
+            candidates.append(candidate)
+            continue
+        try:
+            release = _load_release_fixture(metadata_dir, repository)
+            view = _candidate_view(release, repository)
+        except CatalogError as error:
+            candidate["reason"] = f"malformed-release-fixture: {error}"
+            candidates.append(candidate)
+            continue
+        candidate["app_id"] = view["app_id"] or ""
+        candidate["asset"] = view["asset"] or ""
+        candidate["arch"] = view["arch"] or ""
+        candidate["digest"] = view["digest"] or ""
+        if repository.casefold() in catalogued:
+            candidate["state"] = "already-catalogued"
+            candidate["app_id"] = catalogued[repository.casefold()]
+            candidate["reason"] = (
+                "already-catalogued: the curated catalog already publishes this "
+                f"repository: {repository}"
+            )
+            candidates.append(candidate)
+            continue
+        if view["asset"] is None:
+            candidate["reason"] = (
+                "exactly-one-flatpak-asset: the release must advertise exactly one "
+                f"{FLATPAK_ASSET_SUFFIX} asset for {repository}"
+            )
+            candidates.append(candidate)
+            continue
+        if not APP_ID_RE.fullmatch(view["app_id"]):
+            candidate["reason"] = (
+                f"invalid-app-id: {view['app_id']!r} is not a reverse-DNS Flatpak ID"
+            )
+            candidates.append(candidate)
+            continue
+        if view["arch"] is None:
+            candidate["reason"] = (
+                "unsupported-architecture: "
+                f"{view['asset']} does not name one of "
+                f"{', '.join(sorted(SUPPORTED_ARCHES))}"
+            )
+            candidates.append(candidate)
+            continue
+        try:
+            select_release_asset(
+                release,
+                repository,
+                view["arch"],
+                f"*{FLATPAK_ASSET_SUFFIX}",
+            )
+        except CatalogError as error:
+            candidate["reason"] = _candidate_reason(str(error))
+            candidates.append(candidate)
+            continue
+        candidate["state"] = "reviewable"
+        candidate["reason"] = (
+            "reviewable: every offline guard passed; a human must still confirm "
+            f"bundle identity, AppStream metadata, icon and screenshots for {repository}"
+        )
+        candidates.append(candidate)
+    return sorted(candidates, key=lambda item: item["repository"])
+
+
 def resolve_catalog(
     catalog: dict[str, Any],
     metadata_dir: pathlib.Path | None = None,
@@ -665,11 +823,18 @@ def _record_provenance(
     path.write_bytes(canonical_json_bytes(entries))
 
 
-def download_asset(
+# Sentinel: a caller that passes _NO_PEERS gets the plain single-source
+# contract (a bare target path); any peer list - including an empty one,
+# which is the default main's #9 made - gets the peer-candidate contract
+# (path, source).
+_NO_PEERS = object()
+
+
+def _download_asset_peered(
     asset: dict[str, Any],
     cache_dir: pathlib.Path,
-    peers: Sequence[dict[str, Any]] = (),
-    fetch: Callable[[str, pathlib.Path, int], None] = _stream_to_path,
+    peers: Sequence[dict[str, Any]],
+    fetch: Callable[[str, pathlib.Path, int], None],
 ) -> tuple[pathlib.Path, str]:
     """Fetch one asset as (path, source); only the origin's digest accepts bytes.
 
@@ -723,6 +888,60 @@ def download_asset(
         f"no candidate served {asset['name']}: "
         + ("; ".join(rejections) if rejections else "no candidates")
     )
+
+
+def _download_asset_plain(
+    asset: dict[str, Any],
+    cache_dir: pathlib.Path,
+) -> pathlib.Path:
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    target = cache_dir / f"{asset['asset_id']}-{asset['name']}"
+    if target.exists():
+        if target.stat().st_size == asset["size"] and sha256_file(target) == asset["sha256"]:
+            return target
+        target.unlink()
+    partial = target.with_name(f".{target.name}.partial")
+    if partial.exists():
+        partial.unlink()
+    request = urllib.request.Request(
+        asset["download_url"],
+        headers={"Accept": "application/octet-stream", "User-Agent": USER_AGENT},
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=120) as response, partial.open("wb") as sink:
+            shutil.copyfileobj(response, sink, length=1024 * 1024)
+    except (OSError, urllib.error.URLError) as error:
+        partial.unlink(missing_ok=True)
+        raise CatalogError(f"cannot download {asset['download_url']}: {error}") from error
+    actual_size = partial.stat().st_size
+    actual_digest = sha256_file(partial)
+    if actual_size != asset["size"] or actual_digest != asset["sha256"]:
+        partial.unlink(missing_ok=True)
+        raise CatalogError(
+            f"download verification failed for {asset['name']}: "
+            f"size {actual_size}/{asset['size']}, SHA-256 {actual_digest}/{asset['sha256']}"
+        )
+    os.replace(partial, target)
+    return target
+
+
+def download_asset(
+    asset: dict[str, Any],
+    cache_dir: pathlib.Path,
+    peers: Sequence[dict[str, Any]] | object = (),
+    fetch: Callable[[str, pathlib.Path, int], None] = _stream_to_path,
+) -> pathlib.Path | tuple[pathlib.Path, str]:
+    """Fetch one asset under either contract; the origin's digest accepts bytes.
+
+    The default (no ``peers`` argument) is the peer-candidate contract with an
+    empty peer list, as main's #9 made it: it returns ``(path, source)`` with
+    provenance recorded. Passing ``_NO_PEERS`` explicitly selects the plain
+    single-source contract and returns the cached or freshly downloaded target
+    path. Neither contract installs anything.
+    """
+    if peers is _NO_PEERS:
+        return _download_asset_plain(asset, cache_dir)
+    return _download_asset_peered(asset, cache_dir, peers, fetch)
 
 
 def run_command(command: list[str], cwd: pathlib.Path | None = None) -> str:
@@ -937,6 +1156,68 @@ def apply_screenshots(checkout: pathlib.Path, screenshots: dict[str, list[dict[s
         destination.write_bytes(payload)
 
 
+def _git(checkout: pathlib.Path, *args: str) -> subprocess.CompletedProcess:
+    return subprocess.run(
+        ["git", "-C", str(checkout), *args],
+        capture_output=True,
+        text=False,
+        check=False,
+    )
+
+
+def verify_pinned_screenshots(
+    catalog: dict[str, Any],
+    checkout: pathlib.Path,
+) -> None:
+    """Confirm this repository can still serve the screenshots it pins to itself.
+
+    Self-hosted screenshot URLs are checked against this checkout: the pinned
+    commit must exist, the path must live under ``screenshots/`` and be present
+    in that commit, and the bytes at that commit must still hash to the recorded
+    SHA-256. Screenshots hosted by another repository are left to that repository.
+    """
+    if _git(checkout, "rev-parse", "--git-dir").returncode:
+        raise CatalogError(
+            f"cannot verify pinned screenshots outside a git checkout: {checkout}"
+        )
+    for raw_app in catalog.get("apps", []):
+        app = _require_mapping(raw_app, "catalog app")
+        app_id = _require_nonempty_string(app.get("id"), "catalog app.id")
+        for raw_shot in _require_list(app.get("screenshots", []), f"{app_id}.screenshots"):
+            shot = _require_mapping(raw_shot, f"{app_id}.screenshot")
+            url = _require_https_url(shot.get("url"), f"{app_id}.screenshot.url")
+            match = SELF_HOSTED_RAW_RE.fullmatch(url)
+            if match is None:
+                continue
+            commit, path = match.group(1), match.group(2)
+            if not COMMIT_SHA_RE.fullmatch(commit):
+                raise CatalogError(
+                    f"{app_id} pins screenshot {url} to {commit!r}; a self-hosted pin "
+                    "must name an exact 40-character commit SHA"
+                )
+            if not path.startswith("screenshots/") or ".." in pathlib.PurePosixPath(path).parts:
+                raise CatalogError(
+                    f"{app_id} pins a self-hosted screenshot outside screenshots/: {url}"
+                )
+            if _git(checkout, "cat-file", "-e", f"{commit}^{{commit}}").returncode:
+                raise CatalogError(
+                    f"{app_id} pins screenshot commit {commit}, which is not in this "
+                    f"repository: {url}"
+                )
+            result = _git(checkout, "show", f"{commit}:{path}")
+            if result.returncode:
+                raise CatalogError(
+                    f"{app_id} pins {path}, which is not in commit {commit}: {url}"
+                )
+            digest = hashlib.sha256(result.stdout).hexdigest()
+            pinned = _require_nonempty_string(shot.get("sha256"), f"{app_id}.screenshot.sha256")
+            if digest != pinned:
+                raise CatalogError(
+                    f"{app_id} screenshot {path} at {commit} hashes to {digest}, "
+                    f"not the pinned {pinned}"
+                )
+
+
 def stage_screenshots(resolved: dict[str, Any], output_dir: pathlib.Path, cache_dir: pathlib.Path) -> dict[str, list[dict[str, Any]]]:
     staged: dict[str, list[dict[str, Any]]] = {}
     screenshot_dir = output_dir / "screenshots"
@@ -1123,6 +1404,9 @@ def build_repository(
         raise CatalogError("publishing requires --gpg-sign")
     if gpg_homedir is not None and not gpg_sign:
         raise CatalogError("--gpg-homedir requires --gpg-sign")
+    # Fail closed on screenshot pins before staging, importing or signing anything:
+    # a pin this repository cannot serve would ship a broken tile in the store.
+    verify_pinned_screenshots(catalog, REPOSITORY_CHECKOUT)
     if output_dir.exists() and any(output_dir.iterdir()):
         raise CatalogError(f"output directory must be absent or empty: {output_dir}")
     output_dir.mkdir(parents=True, exist_ok=True)
@@ -1281,6 +1565,12 @@ def _path(value: str) -> pathlib.Path:
     return pathlib.Path(value).expanduser().resolve()
 
 
+def _output_target(value: str) -> pathlib.Path:
+    if value == "-":
+        return pathlib.Path("-")
+    return _path(value)
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -1292,6 +1582,22 @@ def build_parser() -> argparse.ArgumentParser:
     subparsers = parser.add_subparsers(dest="command", required=True)
 
     subparsers.add_parser("validate", help="validate catalog invariants without network access")
+
+    candidates = subparsers.add_parser(
+        "candidates", help="list review candidates for the curated catalog without network access"
+    )
+    candidates.add_argument(
+        "--release-metadata-dir",
+        type=_path,
+        required=True,
+        help="read deterministic GitHub API fixtures instead of the network",
+    )
+    candidates.add_argument(
+        "--output",
+        type=_output_target,
+        required=True,
+        help="candidate report as JSON (use - for stdout)",
+    )
 
     resolve_parser = subparsers.add_parser(
         "resolve", help="resolve stable releases and explicitly reviewed release pins"
@@ -1341,6 +1647,22 @@ def main(argv: list[str] | None = None) -> int:
         catalog = load_catalog(args.catalog)
         if args.command == "validate":
             print(f"catalog valid: {len(catalog['apps'])} apps")
+            return 0
+        if args.command == "candidates":
+            report = {
+                "generated_by": "spaced_github_repo candidates",
+                "candidates": collect_candidates(catalog, args.release_metadata_dir),
+            }
+            payload = canonical_json_bytes(report)
+            if str(args.output) == "-":
+                sys.stdout.write(payload.decode("utf-8"))
+            else:
+                args.output.parent.mkdir(parents=True, exist_ok=True)
+                args.output.write_bytes(payload)
+            print(
+                f"candidate report: {len(report['candidates'])} fixtures reviewed",
+                file=sys.stderr,
+            )
             return 0
         token = os.environ.get("GITHUB_TOKEN")
         resolved = resolve_catalog(catalog, args.release_metadata_dir, token)

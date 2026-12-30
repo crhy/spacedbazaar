@@ -9,12 +9,81 @@
   `ranking` prints a deterministic, auditable ranking. The ledger stores only
   identity, app id, stake tier, timestamp, and verdict; installs and the
   curated remote work the same with zero votes.
+- The signed app catalog now lists both rhYciv captures: the original
+  "create or load an empire" main-menu shot and the current main menu captured
+  2026-09, pinned to the commit that already carries that file (#17).
+- Every screenshot this repository hosts for itself is verified before
+  publication: the pinned commit must exist here, the path must live under
+  `screenshots/` and be present in that commit, the pin must name an exact
+  commit SHA rather than a moving ref, and the bytes at that commit must still
+  hash to the recorded SHA-256. A pin the repository cannot serve now stops the
+  build before anything is staged, imported or signed, instead of shipping a
+  broken tile to every installed Spaced Linux system (#17).
+- New captures of the running game still need a desktop session, so that half
+  of #17 remains open.
 - The catalog tool can now fetch a catalogued release asset through an opted-in
   peer mirror (`--peer-mirror NAME=URL`): peers may supply bytes, the signed
   catalog still supplies authority, every candidate must match the origin-published
   size and SHA-256 before it is kept, rejections are recorded and the signed origin
   is always tried last, and the shipped catalog keeps `policy.peer_fetch: "off"`
   with `"peers": []` so today's installs are unchanged.
+- The bundled runtime moved to current upstream releases: ostree `v2026.4` →
+  `v2026.7` and polkit `127` → `128`. Both halves of every pinned source are
+  now reviewed in `catalog/flatpak-pins.json`, and `scripts/check-flatpak-pins.py`
+  prints a table and fails when a pin is half-moved, a new tag left with the
+  old commit or the reverse, so a dependency update can no longer land halfway.
+
+- Curation review queue (crhy/spacedbazaar#10): `scripts/spaced_github_repo.py
+  candidates` classifies every GitHub release fixture as `already-catalogued`,
+  `reviewable` or `rejected` with a stable reason code, so curation scales by
+  showing a human the evidence instead of trusting a `.flatpak` filename. The
+  report carries no install, download, or command field: the tool never installs
+  what nobody reviewed, matching the catalog policy
+  `unverified_github_assets: never-install-automatically`. End-user voting and
+  the CoinKitty reputation signal now live in the vote ledger above; the queue
+  itself neither scores nor ranks applications.
+
+### Screenshots: at least half of what SpacedBazaar publishes is dark (#15)
+
+crhy/spacedbazaar#15 asked for "at LEAST a 50/50 mix of dark mode, since we are
+a dark mode by default OS". The published set is now measured instead of
+eyeballed: `scripts/check-screenshot-mix.py` reads the README gallery and the
+`<image>` pins in `data/io.github.crhy.SpacedBazaar.metainfo.xml.in`, decodes
+each PNG with `scripts/png_luminance.py` (standard library only, no PIL
+dependency), and fails when fewer than half of the captures fall below a mean
+Rec.709 luminance of 0.50.
+
+Measured before, README gallery plus the Flathub pin: 4 of 8 dark.
+
+| screenshot | mean luminance | counts as | published in |
+| --- | --- | --- | --- |
+| `spaced-bazaar-explore-2026-09.png` | 0.195 | dark | README |
+| `search.png` | 0.719 | light | README |
+| `categories.png` | 0.363 | dark | README |
+| `library.png` | 0.873 | light | README |
+| `flathub.png` | 0.840 | light | README |
+| `bazaar-light.png` | 0.843 | light | README |
+| `bazaar-dark.png` | 0.291 | dark | README |
+| `spaced-bazaar-explore-dark-9.26.1.png` | 0.280 | dark | metainfo |
+
+Measured after, the re-curated gallery: 5 of 7 dark (71%).
+
+| screenshot | mean luminance | counts as | published in |
+| --- | --- | --- | --- |
+| `spaced-bazaar-explore-2026-09.png` | 0.195 | dark | README |
+| `spaced-bazaar-search-dark-9.26.1.png` | 0.232 | dark | README |
+| `categories.png` | 0.363 | dark | README |
+| `spaced-bazaar-explore-dark-9.26.1.png` | 0.280 | dark | README + metainfo |
+| `bazaar-dark.png` | 0.291 | dark | README |
+| `library.png` | 0.873 | light | README |
+| `flathub.png` | 0.840 | light | README |
+
+`search.png` became `spaced-bazaar-search-dark-9.26.1.png`, the dark 9.26.1
+catalog capture joined the gallery next to the September one, and `bazaar-light.png`
+left the gallery; `library.png` and `flathub.png` stay because no dark capture of
+those views is committed yet. No screenshot was recoloured, the Flathub pin
+commit is unchanged, and the signed app catalog is untouched: measured over
+`catalog/crhy-flatpaks.json` it was already 6 of 9 dark.
 
 ## 0.1.16 (2026-11-26)
 

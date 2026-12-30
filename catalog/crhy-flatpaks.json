@@ -218,6 +218,11 @@
           "sha256": "ea88207af048fd6952bca2aebc0732cbd80852684b488402f1c090e9a0a85b52"
         },
         {
+          "url": "https://raw.githubusercontent.com/crhy/spacedbazaar/3486d9713cfafc758a746fcee900de9401de3154/screenshots/rhyciv-main-menu-2026-09.png",
+          "caption": "The current rhYciv main menu, captured 2026-09",
+          "sha256": "c3d071f8c0b0c8fca75f22eb3f7d7068e988c24ab680bb58588a59176b1e501f"
+        },
+        {
           "url": "https://raw.githubusercontent.com/crhy/spacedbazaar/fbd7c9f32274a24eb0d0f0abaa8b78b412c44549/screenshots/rhyciv-map-cities-units-1600.png",
           "caption": "The strategy game map, zoomed in on the player's city, units and fog of war",
           "sha256": "0b089db6855e83cc44538419e29fd94c1ceadc58a422290101665da2bda2fb1c"

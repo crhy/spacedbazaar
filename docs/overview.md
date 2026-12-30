@@ -3,6 +3,14 @@
 These docs are intended for distributors of Bazaar to learn how to configure the
 application.
 
+## Screenshot rule
+
+Every screenshot set a Spaced package publishes (README gallery, AppStream metainfo,
+signed app catalog) must be at least half dark captures, measured with
+`scripts/check-screenshot-mix.py` and `scripts/png_luminance.py` rather than
+judged by eye, because Spaced Linux ships a dark desktop by default
+(crhy/spacedbazaar#15).
+
 ## Features
 Here is a short list of some of the things Bazaar can do, beyond the basics of
 managing software through the GUI:
@@ -360,6 +368,10 @@ distributors to curate applications for users with a customizable interface.
 Curated configs are YAML files. They are constantly monitored by Bazaar for
 filesystem events, so when the config changes, Bazaar will automatically reload
 the content.
+
+For the Spaced Linux GitHub catalog, curation scales through an offline review queue:
+`scripts/spaced_github_repo.py candidates` reports the evidence a human should read next, and
+the tool never installs anything that person has not reviewed.
 
 Right now, curated configs are essentially composed of a vertical list of
 elements which appear stacked on top of each other inside of a scrollable

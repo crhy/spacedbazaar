@@ -26,6 +26,7 @@
 #include "bz-addons-dialog.h"
 #include "bz-application.h"
 #include "bz-appimage-source.h"
+#include "bz-apt-alternatives.h"
 #include "bz-curated-view.h"
 #include "bz-entry-group-util.h"
 #include "bz-entry-group.h"
@@ -477,6 +478,35 @@ notify_format_choice (BzWindow *self, BzEntryGroup *group)
   adw_toast_overlay_add_toast (self->toasts, adw_toast_new (message));
 }
 
+/*
+ * Install-time information only: Bazaar has not installed, and will not install,
+ * the apt package. It names the package and the exact command the user can
+ * run themselves.
+ */
+static void
+notify_apt_alternative (BzWindow *self, BzEntryGroup *group)
+{
+  g_autofree char *package = NULL;
+  g_autofree char *reason  = NULL;
+  g_autofree char *message = NULL;
+
+  if (group == NULL)
+    return;
+  if (!bz_entry_group_get_apt_alternative (group, &package, &reason))
+    return;
+
+  /* Bazaar never runs it: the toast names the command the user runs
+     themselves, which bz_apt_alternative_dup_install_command spells as
+     sudo apt install %s with the package filled in. */
+  message = g_strdup_printf (_ ("Also in apt as %s: %s\n"
+                                "To install that version instead, run:\n"
+                                "%s"),
+                             package, reason,
+                             bz_apt_alternative_dup_install_command (package));
+
+  adw_toast_overlay_add_toast (self->toasts, adw_toast_new (message));
+}
+
 BZ_DEFINE_DATA (
     install_appimage_choice,
     InstallAppImageChoice,
@@ -602,6 +632,7 @@ action_install_group (GtkWidget  *widget,
   if (group != NULL)
     {
       notify_format_choice (self, group);
+      notify_apt_alternative (self, group);
       try_transact (self, NULL, group, FALSE, auto_confirm, NULL);
     }
 }

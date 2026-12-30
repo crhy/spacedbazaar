@@ -45,6 +45,11 @@ The repository builder verifies, in order:
    runtime, and AppStream component.
 7. Every app has reviewed PNG screenshots; HTTPS downloads match their pinned
    SHA-256 and expected image format. The images are hosted with the repository.
+   Screenshots hosted with this repository are pinned to an exact commit: that
+   commit must exist here, the file must be present under `screenshots/` in it,
+   and its bytes must still hash to the recorded digest. This is checked before
+   anything is staged, imported or signed, so a pin the repository cannot serve
+   fails the build instead of publishing a broken tile.
 8. Publication is signed, including both AppStream metadata generations after
    inserting screenshots. Unsigned builds are for local verification only.
 
@@ -85,6 +90,51 @@ shorten the trip, never the verification. Chunked or torrent transport, verifyin
 peer-supplied repository signatures, and the application consuming this path are
 not implemented, and peers are not enabled by default; see crhy/spacedbazaar#9 and
 the design rules in crhy/spaced#9 and crhy/spacedupdate#2.
+
+## Curation review queue
+
+Curation scales by putting evidence in front of a person, not by trusting a
+filename. `candidates` reads the same deterministic GitHub API fixtures that
+`resolve` and `build` accept, runs the existing guards over every fixture, and
+reports what a maintainer should look at next:
+
+```sh
+python3 scripts/spaced_github_repo.py candidates \
+  --release-metadata-dir build/release-fixtures \
+  --output build/candidates.json
+```
+
+Use `--output -` to print the report instead of writing a file. The report is
+`{"generated_by": "spaced_github_repo candidates", "candidates": [...]}`, sorted by
+repository, one entry per fixture, each carrying `repository`, `app_id`, `asset`,
+`arch`, `digest`, `state`, `reason`, and the `descriptor_url` of the remote the
+application would land in. `state` is one of:
+
+- `already-catalogued`: the curated catalog already publishes that repository, so
+  it needs no review.
+- `reviewable`: exactly one `.flatpak` asset, a reverse-DNS application ID, a
+  supported architecture named in the asset name, a GitHub-published SHA-256,
+  a stable (neither draft nor prerelease) release, and a download URL inside that
+  repository's own release path.
+- `rejected`: one guard failed. `reason` begins with a stable code -
+  `rejected-repository`, `malformed-release-fixture`,
+  `exactly-one-flatpak-asset`, `invalid-app-id`,
+  `unsupported-architecture`, `missing-github-sha256-digest`,
+  `release-not-stable`, `asset-not-fully-uploaded`,
+  `asset-size-invalid`, `asset-id-invalid`,
+  `asset-download-url-not-https`, or `asset-download-url-outside-release` -
+  followed by the guard's message.
+
+For a candidate the application ID and architecture are read from the asset name,
+so a bundle intended for review is expected to be named
+`<reverse-DNS-id>-<version>-<arch>.flatpak`; catalogued repositories keep the ID
+from the catalog. The report contains no install, download, or command field:
+in line with `unverified_github_assets: never-install-automatically`, a candidate
+becomes publishable only after a human reviews the bundle and adds it to
+[`catalog/crhy-flatpaks.json`](../catalog/crhy-flatpaks.json). End-user voting and
+the CoinKitty reputation signal are the offline vote ledger's job now
+(`scripts/spacedbazaar_votes.py`, documented in [overview](overview.md#community-
+voting)); the queue itself neither scores nor ranks applications.
 
 ## Current catalog status
 

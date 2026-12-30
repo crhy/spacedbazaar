@@ -238,43 +238,61 @@ is_not_empty_page (gpointer    object,
   return g_strcmp0 (page_name, "empty") != 0;
 }
 
- /*
-  * Information only: the install button installs the build the format
-  * choice recommends, and the tooltip names that build, says why, and says
-  * plainly whether it is sandboxed. Nothing here installs anything.
-  */
+/*
+ * Information only: the install button installs the build the format
+ * choice recommends, and the tooltip names that build, says why, and says
+ * plainly whether it is sandboxed. When the same application also exists in
+ * apt, the tooltip names the apt package too and the exact command the user
+ * can run themselves. Nothing here runs apt or installs anything.
+ */
 static void
 set_install_btn_tooltip (BzInstallControls *self)
 {
   g_autoptr (BzFormatChoice) choice = NULL;
   g_autofree char *tooltip = NULL;
+  g_autofree char *apt_tooltip = NULL;
+  g_autofree char *package = NULL;
+  g_autofree char *reason  = NULL;
   BzFormatChoiceFormat pick = BZ_FORMAT_CHOICE_FORMAT_INVALID;
 
   if (self->animated_button == NULL)
     return;
 
-  if (self->group == NULL)
-    return;
+  if (self->group != NULL &&
+      bz_entry_group_get_apt_alternative (self->group, &package, &reason))
+    apt_tooltip = g_strdup_printf (_ ("Also in apt as %s: %s\n"
+                                      "To install that version instead, run:\n"
+                                      "sudo apt install %s"),
+                                   package, reason, package);
 
-  choice = bz_entry_group_get_format_choice (self->group, NULL, NULL);
-  if (choice == NULL)
-    return;
+  if (self->group != NULL)
+    {
+      choice = bz_entry_group_get_format_choice (self->group, NULL, NULL);
+      if (choice != NULL)
+        {
+          pick = bz_format_choice_get_pick (choice);
 
-  pick = bz_format_choice_get_pick (choice);
+          /* the Flatpak build is Bazaar's own install path: nothing extra to say
+             when it is also the recommendation */
+          if (pick != BZ_FORMAT_CHOICE_FORMAT_INVALID &&
+              pick != BZ_FORMAT_CHOICE_FORMAT_FLATPAK)
+            tooltip = g_strdup_printf (_ ("Install installs the recommended %s build:\n%s\n"
+                                          "%s"),
+                                       bz_format_choice_format_label (pick),
+                                       bz_format_choice_get_reason (choice),
+                                       bz_format_choice_format_is_sandboxed (pick)
+                                         ? _ ("That build runs sandboxed.")
+                                         : _ ("That build is not sandboxed."));
+        }
+    }
 
-  /* the Flatpak build is Bazaar's own install path: nothing extra to say
-     when it is also the recommendation */
-  if (pick == BZ_FORMAT_CHOICE_FORMAT_INVALID ||
-      pick == BZ_FORMAT_CHOICE_FORMAT_FLATPAK)
-    return;
-
-  tooltip = g_strdup_printf (_ ("Install installs the recommended %s build:\n%s\n"
-                                "%s"),
-                              bz_format_choice_format_label (pick),
-                              bz_format_choice_get_reason (choice),
-                              bz_format_choice_format_is_sandboxed (pick)
-                                ? _ ("That build runs sandboxed.")
-                                : _ ("That build is not sandboxed."));
+  if (tooltip != NULL && apt_tooltip != NULL)
+    {
+      g_autofree char *combined = g_strdup_printf ("%s\n\n%s", tooltip, apt_tooltip);
+      tooltip = g_steal_pointer (&combined);
+    }
+  else if (tooltip == NULL)
+    tooltip = g_steal_pointer (&apt_tooltip);
 
   gtk_widget_set_tooltip_text (self->animated_button, tooltip);
 }

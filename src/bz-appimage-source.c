@@ -85,6 +85,18 @@ static const char *const prerelease_markers[] = {
    sidecar per asset. */
 static const char *const checksums_manifest_name = "SHA256SUMS";
 
+/*
+ * Apps are shared by every user on the computer (crhy/spaced#670): the
+ * AppImage itself goes to /opt/appimages, its launcher entry to the system
+ * applications directory and its icon to the system icon cache, so every
+ * user sees and runs it. Writing there needs root: Bazaar stages the bytes
+ * in the user's data directory and hands them to the privileged helper
+ * through pkexec (src/bz-appimage-helper.c).
+ */
+static const char *const appimages_dir = "/opt/appimages";
+static const char *const applications_dir = "/usr/local/share/applications";
+static const char *const icon_dir = "/usr/local/share/icons/hicolor";
+
 BZ_DEFINE_DATA (
     appimage_install,
     AppImageInstall,
@@ -217,20 +229,6 @@ write_bytes_to_path (const char *path,
 }
 
 static gboolean
-write_text_to_path (const char *path,
-                    const char *contents,
-                    GError    **error)
-{
-  g_autoptr (GBytes) bytes = NULL;
-
-  if (path == NULL || contents == NULL)
-    return FALSE;
-
-  bytes = g_bytes_new (contents, strlen (contents));
-  return write_bytes_to_path (path, bytes, error);
-}
-
-static gboolean
 ensure_parent_dir (const char *path,
                    GError    **error)
 {
@@ -249,6 +247,104 @@ ensure_parent_dir (const char *path,
     }
 
   return TRUE;
+}
+
+/*
+ * The one privileged step: pkexec runs the helper as root with fixed
+ * arguments, never a shell built from strings. Inside the sandboxed app the
+ * helper is reached on the host through flatpak-spawn.
+ */
+static gboolean
+run_privileged_helper (GPtrArray *args,
+                       GError    **error)
+{
+  g_autofree char **argv    = NULL;
+  g_autofree char *std_err = NULL;
+  guint            n        = 0;
+  gint             exit_status = 0;
+  gboolean         ok       = FALSE;
+
+  argv = g_new0 (char *, args->len + 5);
+
+#ifdef SANDBOXED_LIBFLATPAK
+  argv[n++] = (char *) "flatpak-spawn";
+  argv[n++] = (char *) "--host";
+#endif
+  argv[n++] = (char *) "pkexec";
+  argv[n++] = (char *) BAZAAR_APPIMAGE_HELPER_PATH;
+
+  for (guint i = 0; i < args->len; i++)
+    argv[n++] = g_ptr_array_index (args, i);
+
+  ok = g_spawn_sync (NULL, argv, NULL, G_SPAWN_SEARCH_PATH,
+                     NULL, NULL, NULL, &std_err, &exit_status, error);
+
+  if (ok && !g_spawn_check_exit_status (exit_status, error))
+    ok = FALSE;
+
+  return ok;
+}
+
+/*
+ * Apps installed before Bazaar shared them live in the user's home: the
+ * AppImage under ~/Applications, the launcher entry and the icon under
+ * ~/.local/share. Uninstall still removes exactly those.
+ */
+static char *
+dup_legacy_applications_dir (void)
+{
+  return g_build_filename (g_get_home_dir (), "Applications", NULL);
+}
+
+static char *
+dup_legacy_desktops_dir (void)
+{
+  return g_build_filename (g_get_home_dir (), ".local", "share",
+                           "applications", NULL);
+}
+
+static char *
+dup_legacy_desktop_path (const char *app_id)
+{
+  g_autofree char *file_name = NULL;
+  g_autofree char *dir = NULL;
+
+  dir = dup_legacy_desktops_dir ();
+  file_name = g_strdup_printf ("%s-AppImage.desktop", app_id);
+  return g_build_filename (dir, file_name, NULL);
+}
+
+static char *
+dup_legacy_icon_path (const char *app_id)
+{
+  g_autofree char *file_name = NULL;
+
+  file_name = g_strdup_printf ("%s.png", app_id);
+  return g_build_filename (g_get_home_dir (), ".local", "share", "icons",
+                           "hicolor", "256x256", "apps", file_name, NULL);
+}
+
+/*
+ * The shared directories the privileged helper writes to; anything under
+ * them needs root, anything under the home does not.
+ */
+static gboolean
+path_is_shared (const char *path)
+{
+  return g_str_has_prefix (path, appimages_dir) ||
+         g_str_has_prefix (path, applications_dir) ||
+         g_str_has_prefix (path, icon_dir);
+}
+
+/*
+ * Where Bazaar stages the bytes of a new install while the user has no
+ * privilege yet: the AppImage and its icon, handed to the helper afterwards.
+ */
+static char *
+dup_stage_dir (void)
+{
+  return g_build_filename (g_get_user_data_dir (), "bazaar",
+                           "appimage-stage", NULL);
 }
 
 static char *
@@ -290,6 +386,9 @@ install_appimage_fiber (AppImageInstallData *data)
   g_autofree char *desktop_path = NULL;
   g_autofree char *desktop_contents = NULL;
   g_autofree char *icon_path = NULL;
+  g_autofree char *stage_dir = NULL;
+  g_autofree char *staged_path = NULL;
+  g_autofree char *staged_icon_path = NULL;
   g_autoptr (GBytes) asset_bytes = NULL;
   g_autoptr (GChecksum) checksum = NULL;
   gconstpointer asset_data = NULL;
@@ -339,7 +438,9 @@ install_appimage_fiber (AppImageInstallData *data)
                      release->asset_name, published, computed));
 
   /*
-   * 3. the AppImage itself, under ~/Applications, made executable.
+   * 3. stage the verified AppImage where the user can write it, then hand it
+   * to the privileged helper, which installs it for every user under
+   * /opt/appimages.
    */
   install_path = bz_appimage_dup_install_path (release->asset_name);
   if (install_path == NULL)
@@ -347,52 +448,82 @@ install_appimage_fiber (AppImageInstallData *data)
         g_error_new (BZ_APPIMAGE_ERROR, BZ_APPIMAGE_ERROR_UNSAFE_NAME,
                      "refusing the asset name %s", release->asset_name));
 
-  if (!ensure_parent_dir (install_path, &local_error))
+  stage_dir = dup_stage_dir ();
+  staged_path = g_build_filename (stage_dir, release->asset_name, NULL);
+
+  if (!ensure_parent_dir (staged_path, &local_error))
     return dex_future_new_for_error (g_steal_pointer (&local_error));
 
-  if (!write_bytes_to_path (install_path, asset_bytes, &local_error))
+  if (!write_bytes_to_path (staged_path, asset_bytes, &local_error))
     return dex_future_new_for_error (g_steal_pointer (&local_error));
-
-  if (g_chmod (install_path, 0755) != 0)
-    g_warning ("%s: could not make the AppImage executable", install_path);
 
   /*
    * 4. the launcher entry, and the icon beside it, so the installed app
    * appears under its own name and can never be mistaken for the Flatpak
-   * entry of the same application.
+   * entry of the same application. Both go to the system locations through
+   * the helper, so every user's launcher finds them.
    */
   desktop_path = bz_appimage_dup_desktop_path (release->app_id);
   desktop_contents = bz_appimage_dup_desktop_contents (release->app_id,
-                                                       data->title,
-                                                       release->asset_name,
-                                                       release->tag_name);
-  if (desktop_path == NULL || desktop_contents == NULL ||
-      !ensure_parent_dir (desktop_path, NULL) ||
-      !write_text_to_path (desktop_path, desktop_contents, &local_error))
-    {
-      g_warning ("%s: could not write the launcher entry: %s",
-                 release->app_id,
-                 local_error != NULL ? local_error->message : "(unknown)");
-      g_clear_error (&local_error);
-    }
+                                                        data->title,
+                                                        release->asset_name,
+                                                        release->tag_name);
+  if (desktop_path == NULL || desktop_contents == NULL)
+    return dex_future_new_for_error (
+        g_error_new (BZ_APPIMAGE_ERROR, BZ_APPIMAGE_ERROR_UNSAFE_NAME,
+                     "refusing the app id %s", release->app_id));
 
   if (data->icon_uri != NULL)
     {
       g_autoptr (GBytes) icon_bytes = NULL;
 
       icon_path = bz_appimage_dup_icon_path (release->app_id);
+      staged_icon_path = g_build_filename (stage_dir, "icon.png", NULL);
       icon_bytes = dex_await_boxed (bz_fetch_uri_contents (data->icon_uri),
                                     &local_error);
-      if (icon_bytes == NULL ||
-          !ensure_parent_dir (icon_path, NULL) ||
-          !write_bytes_to_path (icon_path, icon_bytes, &local_error))
+      if (icon_bytes == NULL)
         {
-          g_warning ("%s: could not write the launcher icon: %s",
+          g_warning ("%s: could not fetch the launcher icon: %s",
                      release->app_id,
                      local_error != NULL ? local_error->message : "(unknown)");
           g_clear_error (&local_error);
+          g_clear_pointer (&staged_icon_path, g_free);
+        }
+      else if (!ensure_parent_dir (staged_icon_path, NULL) ||
+               !write_bytes_to_path (staged_icon_path, icon_bytes, &local_error))
+        {
+          g_warning ("%s: could not stage the launcher icon: %s",
+                     release->app_id,
+                     local_error != NULL ? local_error->message : "(unknown)");
+          g_clear_error (&local_error);
+          g_clear_pointer (&staged_icon_path, g_free);
         }
     }
+
+  {
+    g_autoptr (GPtrArray) helper_args = NULL;
+
+    helper_args = g_ptr_array_new_with_free_func (g_free);
+    g_ptr_array_add (helper_args, g_strdup ("install-appimage"));
+    g_ptr_array_add (helper_args, g_strdup (staged_path));
+    g_ptr_array_add (helper_args, g_strdup (install_path));
+    g_ptr_array_add (helper_args,
+                     g_strdup (staged_icon_path != NULL ? staged_icon_path : "-"));
+    g_ptr_array_add (helper_args, g_strdup (icon_path));
+    g_ptr_array_add (helper_args, g_strdup (desktop_path));
+    g_ptr_array_add (helper_args, g_strdup (desktop_contents));
+
+    if (!run_privileged_helper (helper_args, &local_error))
+      return dex_future_new_for_error (
+          g_error_new (BZ_APPIMAGE_ERROR, BZ_APPIMAGE_ERROR_IO,
+                       "the privileged helper could not install %s: %s",
+                       release->app_id,
+                       local_error != NULL ? local_error->message : "(unknown)"));
+  }
+
+  g_remove (staged_path);
+  if (staged_icon_path != NULL)
+    g_remove (staged_icon_path);
 
   g_debug ("%s: installed %s with a verified SHA256",
            release->app_id, install_path);
@@ -404,7 +535,9 @@ static DexFuture *
 uninstall_appimage_fiber (AppImageUninstallData *data)
 {
   g_autoptr (GPtrArray) paths = NULL;
+  g_autoptr (GPtrArray) helper_args = NULL;
   gboolean removed_any = FALSE;
+  gboolean shared_present = FALSE;
 
   paths = bz_appimage_dup_uninstall_paths (data->app_id, NULL);
 
@@ -415,8 +548,29 @@ uninstall_appimage_fiber (AppImageUninstallData *data)
       if (path == NULL || !g_file_test (path, G_FILE_TEST_EXISTS))
         continue;
 
+      if (path_is_shared (path))
+        {
+          /* /opt/appimages and /usr/local belong to root: the helper removes
+             them through pkexec */
+          shared_present = TRUE;
+          continue;
+        }
+
       if (g_remove (path) != 0)
         g_warning ("could not remove %s", path);
+      else
+        removed_any = TRUE;
+    }
+
+  if (shared_present)
+    {
+      helper_args = g_ptr_array_new_with_free_func (g_free);
+      g_ptr_array_add (helper_args, g_strdup ("uninstall-appimage"));
+      g_ptr_array_add (helper_args, g_strdup (data->app_id));
+
+      if (!run_privileged_helper (helper_args, NULL))
+        g_warning ("the privileged helper could not remove the shared files of %s",
+                    data->app_id);
       else
         removed_any = TRUE;
     }
@@ -705,7 +859,7 @@ bz_appimage_asset_name_is_safe (const char *asset_name)
 char *
 bz_appimage_dup_applications_dir (void)
 {
-  return g_build_filename (g_get_home_dir (), "Applications", NULL);
+  return g_strdup (appimages_dir);
 }
 
 char *
@@ -729,8 +883,7 @@ bz_appimage_dup_desktop_path (const char *app_id)
     return NULL;
 
   file_name = g_strdup_printf ("%s-AppImage.desktop", app_id);
-  return g_build_filename (g_get_home_dir (), ".local", "share",
-                           "applications", file_name, NULL);
+  return g_build_filename (applications_dir, file_name, NULL);
 }
 
 char *
@@ -742,8 +895,7 @@ bz_appimage_dup_icon_path (const char *app_id)
     return NULL;
 
   file_name = g_strdup_printf ("%s.png", app_id);
-  return g_build_filename (g_get_home_dir (), ".local", "share", "icons",
-                           "hicolor", "256x256", "apps", file_name, NULL);
+  return g_build_filename (icon_dir, "256x256", "apps", file_name, NULL);
 }
 
 char *
@@ -795,6 +947,7 @@ bz_appimage_dup_uninstall_paths (const char *app_id,
 {
   g_autoptr (GPtrArray) paths = NULL;
   g_autofree char *dir = NULL;
+  g_autofree char *legacy_dir = NULL;
   GDir *dir_handle = NULL;
   const gchar *entry_name = NULL;
 
@@ -802,8 +955,8 @@ bz_appimage_dup_uninstall_paths (const char *app_id,
   if (app_id == NULL)
     return g_steal_pointer (&paths);
 
-  /* every AppImage in ~/Applications whose name starts with this app id is
-     one this app installed */
+  /* every AppImage in the shared directory whose name starts with this app id
+     is one this app installed */
   dir = bz_appimage_dup_applications_dir ();
   dir_handle = g_dir_open (dir, 0, NULL);
   if (dir_handle != NULL)
@@ -821,16 +974,40 @@ bz_appimage_dup_uninstall_paths (const char *app_id,
       g_dir_close (dir_handle);
     }
 
-  if (asset_name != NULL)
+  /* apps installed before Bazaar shared them live in ~/Applications */
+  legacy_dir = dup_legacy_applications_dir ();
+  dir_handle = g_dir_open (legacy_dir, 0, NULL);
+  if (dir_handle != NULL)
+    {
+      while ((entry_name = g_dir_read_name (dir_handle)) != NULL)
+        {
+          if (!g_str_has_suffix (entry_name, ".AppImage"))
+            continue;
+          if (!g_str_has_prefix (entry_name, app_id))
+            continue;
+
+          g_ptr_array_add (paths, g_build_filename (legacy_dir, entry_name, NULL));
+        }
+
+      g_dir_close (dir_handle);
+    }
+
+  if (asset_name != NULL && bz_appimage_asset_name_is_safe (asset_name))
     {
       g_autofree char *install_path = bz_appimage_dup_install_path (asset_name);
+      g_autofree char *legacy_install_path = NULL;
 
       if (install_path != NULL)
         g_ptr_array_add (paths, g_strdup (install_path));
+
+      legacy_install_path = g_build_filename (legacy_dir, asset_name, NULL);
+      g_ptr_array_add (paths, g_steal_pointer (&legacy_install_path));
     }
 
   g_ptr_array_add (paths, bz_appimage_dup_desktop_path (app_id));
+  g_ptr_array_add (paths, dup_legacy_desktop_path (app_id));
   g_ptr_array_add (paths, bz_appimage_dup_icon_path (app_id));
+  g_ptr_array_add (paths, dup_legacy_icon_path (app_id));
 
   return g_steal_pointer (&paths);
 }
@@ -860,13 +1037,16 @@ bz_appimage_is_installed (const char *app_id)
 
 /*
  * Read the installed version back out of the launcher entry's Comment= line:
- * "Installed by SpacedBazaar as an AppImage (version X)". No network: this is
- * what the update check compares the newest upstream release against.
+ * "Installed by SpacedBazaar as an AppImage (version X)". The shared entry is
+ * read first; an app installed before Bazaar shared them keeps its entry in
+ * the home directory. No network: this is what the update check compares the
+ * newest upstream release against.
  */
 char *
 bz_appimage_dup_installed_version (const char *app_id)
 {
   g_autofree char *desktop_path = NULL;
+  g_autofree char *legacy_path = NULL;
   g_autofree char *contents = NULL;
   const char *marker = NULL;
   const char *close_paren = NULL;
@@ -875,42 +1055,45 @@ bz_appimage_dup_installed_version (const char *app_id)
     return NULL;
 
   desktop_path = bz_appimage_dup_desktop_path (app_id);
-  if (desktop_path == NULL ||
-      !g_file_get_contents (desktop_path, &contents, NULL, NULL))
-    return NULL;
+  legacy_path = dup_legacy_desktop_path (app_id);
 
-  marker = strstr (contents, " as an AppImage (version ");
-  if (marker == NULL)
-    return NULL;
+  if ((desktop_path != NULL &&
+       g_file_get_contents (desktop_path, &contents, NULL, NULL)) ||
+      (legacy_path != NULL &&
+       g_file_get_contents (legacy_path, &contents, NULL, NULL)))
+    {
+      marker = strstr (contents, " as an AppImage (version ");
+      if (marker == NULL)
+        return NULL;
 
-  marker += strlen (" as an AppImage (version ");
-  close_paren = strchr (marker, ')');
+      marker += strlen (" as an AppImage (version ");
+      close_paren = strchr (marker, ')');
 
-  if (close_paren == NULL || close_paren <= marker)
-    return NULL;
+      if (close_paren == NULL || close_paren <= marker)
+        return NULL;
 
-  return g_strndup (marker, close_paren - marker);
+      return g_strndup (marker, close_paren - marker);
+    }
+
+  return NULL;
 }
 
 /*
  * The launcher entries Bazaar wrote are named "<app-id>-AppImage.desktop";
- * listing them recovers every application installed as an AppImage.
+ * listing them recovers every application installed as an AppImage, in the
+ * shared directory and in the home directory apps installed before Bazaar
+ * shared them used.
  */
-GPtrArray *
-bz_appimage_dup_installed_app_ids (void)
+static void
+collect_appimage_ids (GPtrArray *app_ids,
+                      const char *dir)
 {
-  g_autoptr (GPtrArray) app_ids = NULL;
-  g_autofree char *applications = NULL;
   GDir *dir_handle = NULL;
   const gchar *entry_name = NULL;
 
-  app_ids = g_ptr_array_new_with_free_func (g_free);
-
-  applications = g_build_filename (g_get_home_dir (), ".local", "share",
-                                   "applications", NULL);
-  dir_handle = g_dir_open (applications, 0, NULL);
+  dir_handle = g_dir_open (dir, 0, NULL);
   if (dir_handle == NULL)
-    return g_steal_pointer (&app_ids);
+    return;
 
   while ((entry_name = g_dir_read_name (dir_handle)) != NULL)
     {
@@ -927,6 +1110,20 @@ bz_appimage_dup_installed_app_ids (void)
     }
 
   g_dir_close (dir_handle);
+}
+
+GPtrArray *
+bz_appimage_dup_installed_app_ids (void)
+{
+  g_autoptr (GPtrArray) app_ids = NULL;
+  g_autofree char *legacy_dir = NULL;
+
+  app_ids = g_ptr_array_new_with_free_func (g_free);
+
+  collect_appimage_ids (app_ids, applications_dir);
+
+  legacy_dir = dup_legacy_desktops_dir ();
+  collect_appimage_ids (app_ids, legacy_dir);
 
   return g_steal_pointer (&app_ids);
 }

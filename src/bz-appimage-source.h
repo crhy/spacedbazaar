@@ -142,8 +142,10 @@ bz_appimage_asset_name_is_safe (const char *asset_name);
 
 /*
  * Where an installed AppImage lives, and what has to go when it is removed.
- * ~/Applications is the AppImage convention; the .desktop entry and the icon
- * go to the usual user locations so the launcher and the menu find it.
+ * Apps are shared by every user (crhy/spaced#670): the AppImage goes to
+ * /opt/appimages and its launcher entry and icon to the system locations, so
+ * every user's launcher finds them. Apps installed before that lived in the
+ * home directory; uninstall still removes them from there.
  */
 char *
 bz_appimage_dup_applications_dir (void);
@@ -160,7 +162,7 @@ bz_appimage_dup_icon_path (const char *app_id);
 /*
  * The .desktop file Bazaar writes for an installed AppImage. The name is
  * "<app-id> (AppImage)" so it can never be mistaken for the Flatpak entry of
- * the same app, and Exec= points at the AppImage under ~/Applications. The
+ * the same app, and Exec= points at the AppImage under /opt/appimages. The
  * Comment= line records the release version that was installed, so the
  * update check can compare it with the newest upstream release.
  */
@@ -181,8 +183,9 @@ bz_appimage_dup_uninstall_paths (const char *app_id,
                                  const char *asset_name);
 
 /*
- * TRUE when an AppImage for this app id is already present in
- * ~/Applications. A cheap directory scan, no network.
+ * TRUE when an AppImage for this app id is already present, in the shared
+ * location or in the home directory of an app installed before Bazaar shared
+ * them. A cheap directory scan, no network.
  */
 gboolean
 bz_appimage_is_installed (const char *app_id);

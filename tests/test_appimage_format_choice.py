@@ -125,7 +125,7 @@ class AppImageDiscoveryTests(unittest.TestCase):
     def test_the_downloaded_bytes_are_refused_when_the_hash_does_not_match(self):
         body = function_body(APPIMAGE_SOURCE, "install_appimage_fiber")
         mismatch = body.index("BZ_APPIMAGE_ERROR_SHA256_MISMATCH")
-        written = body.index("write_bytes_to_path (install_path")
+        written = body.index("write_bytes_to_path (staged_path")
         self.assertLess(mismatch, written,
                         "nothing may be written before the digest is compared")
         self.assertIn("nothing was installed", body)
@@ -136,8 +136,8 @@ class AppImageDiscoveryTests(unittest.TestCase):
         self.assertIn("bz_appimage_sha256_matches (published, computed)", body)
 
     def test_the_appimage_lands_in_applications_and_gets_a_launcher_and_icon(self):
-        self.assertIn('g_build_filename (g_get_home_dir (), "Applications", NULL)',
-                      APPIMAGE_SOURCE)
+        self.assertIn("g_strdup (appimages_dir)", APPIMAGE_SOURCE)
+        self.assertIn("/opt/appimages", APPIMAGE_SOURCE)
         self.assertIn("bz_appimage_dup_desktop_path", APPIMAGE_SOURCE)
         self.assertIn("bz_appimage_dup_icon_path", APPIMAGE_SOURCE)
         contents = function_body(APPIMAGE_SOURCE, "bz_appimage_dup_desktop_contents")

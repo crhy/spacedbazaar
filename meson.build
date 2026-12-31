@@ -112,6 +112,11 @@ else
     daemon_bin_name = 'bazaar-daemon'
     config_h.set_quoted('DAEMON_BIN_NAME', daemon_bin_name)
 
+    # the one privileged helper for shared AppImages, run through pkexec
+    appimage_helper_bin_name = 'bazaar-appimage-helper'
+    config_h.set_quoted('BAZAAR_APPIMAGE_HELPER_PATH',
+                        get_option('prefix') / get_option('libexecdir') / appimage_helper_bin_name)
+
     bazaar_bin_name = 'bazaar'
     config_h.set_quoted('BAZAAR_BIN_NAME', bazaar_bin_name)
     config_h.set_quoted('BAZAAR_BIN_PATH', get_option('prefix') / get_option('bindir') / bazaar_bin_name)

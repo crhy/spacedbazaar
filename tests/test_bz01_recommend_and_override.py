@@ -197,7 +197,7 @@ class OverrideInstallTests(unittest.TestCase):
     def test_a_checksum_mismatch_is_refused_and_writes_nothing(self):
         fiber = function_body(APPIMAGE_SOURCE, "install_appimage_fiber")
         mismatch = fiber.index("BZ_APPIMAGE_ERROR_SHA256_MISMATCH")
-        written = fiber.index("write_bytes_to_path (install_path")
+        written = fiber.index("write_bytes_to_path (staged_path")
         self.assertLess(mismatch, written,
                         "nothing may be written before the digest is compared")
         window_fiber = function_body(WINDOW_SOURCE, "install_appimage_choice_fiber")

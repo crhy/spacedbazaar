@@ -102,7 +102,8 @@ filter (BzEntryGroup  *group,
 /*
  * The Library also lists applications Bazaar installed as AppImages: they
  * are not Flatpak installs, so they are not in the model, and Bazaar owns
- * their files (~/Applications, the launcher entry, the icon) and removes
+ * their files (/opt/appimages, the launcher entry, the icon, and the home
+ * directory copies of apps installed before Bazaar shared them) and removes
  * exactly them. No new daemon: this is a directory scan on page load.
  */
 static void

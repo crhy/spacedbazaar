@@ -906,18 +906,23 @@ ensure_flathub_fiber (EnsureFlathubData *data)
   if (remote == NULL)
     return dex_future_new_true ();
 #else
-  if (self->user != NULL)
-    {
-      remote = flatpak_installation_get_remote_by_name (
-          self->user, "flathub", cancellable, NULL);
-      installation = self->user;
-    }
-  if (remote == NULL && self->system != NULL)
+  /*
+   * Apps are shared by every user (crhy/spaced#670) and new installs go to
+   * the system installation, so flathub is ensured there first; the user
+   * installation is only used when the system one has no flathub remote.
+   */
+  if (self->system != NULL)
     {
       remote = flatpak_installation_get_remote_by_name (
           self->system, "flathub", cancellable, NULL);
+      installation = self->system;
+    }
+  if (remote == NULL && self->user != NULL)
+    {
+      remote = flatpak_installation_get_remote_by_name (
+          self->user, "flathub", cancellable, NULL);
       if (remote != NULL)
-        installation = self->system;
+        installation = self->user;
     }
 #endif
 

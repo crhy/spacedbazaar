@@ -50,6 +50,20 @@ daemon_exe = executable(daemon_bin_name, daemon_sources,
        install: true,
 )
 
+# the one privileged step for shared AppImages (crhy/spaced#670): pkexec runs
+# it as root with fixed arguments
+appimage_helper_deps = [
+  dependency('glib-2.0'),
+  dependency('gio-2.0'),
+]
+
+appimage_helper_exe = executable('bazaar-appimage-helper',
+  ['bz-appimage-helper.c'],
+  dependencies: appimage_helper_deps,
+       install: true,
+       install_dir: get_option('libexecdir'),
+)
+
 marshalers = gnome.genmarshal('bz-marshalers',
   sources: 'bz-marshalers.list',
   prefix: 'bz_marshal',

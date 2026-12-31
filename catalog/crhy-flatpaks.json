@@ -59,9 +59,9 @@
         }
       ],
       "release_pin": {
-        "tag": "v0.1.16",
+        "tag": "v0.1.17",
         "asset_sha256": {
-          "x86_64": "c2aeb5afe15e35b6484da0691435bd166dd7614a355ad5ba07869c6fcde5bc80"
+          "x86_64": "64dc7a4651ccf4c75cb943ec7a77b89f1ec53899a37f5486413398fb38be630a"
         }
       }
     },

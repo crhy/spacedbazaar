@@ -435,13 +435,7 @@ bz_flatpak_entry_new_for_ref (FlatpakRef    *ref,
   g_return_val_if_fail (component == NULL || appstream_dir != NULL || FLATPAK_IS_BUNDLE_REF (ref) || FLATPAK_IS_INSTALLED_REF (ref), NULL);
 
   self                   = g_object_new (BZ_TYPE_FLATPAK_ENTRY, NULL);
-  /*
-   * Apps are shared by every user on the computer (crhy/spaced#670): a new
-   * install (a remote ref) goes to the system installation by default. Apps
-   * that are already installed keep the installation they came from, so they
-   * keep updating and uninstalling there.
-   */
-  self->user             = FLATPAK_IS_INSTALLED_REF (ref) ? user : FALSE;
+  self->user             = user;
   self->is_bundle        = FLATPAK_IS_BUNDLE_REF (ref);
   self->is_installed_ref = FLATPAK_IS_INSTALLED_REF (ref);
   self->ref              = g_object_ref (ref);

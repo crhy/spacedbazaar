@@ -51,10 +51,10 @@ should_skip_entry (BzEntry *entry,
 }
 
 static void
-prefer_user_installation (GListStore *store)
+prefer_system_installation (GListStore *store)
 {
-  guint    n_entries = 0;
-  gboolean has_user  = FALSE;
+  guint    n_entries  = 0;
+  gboolean has_system = FALSE;
 
   if (store == NULL)
     return;
@@ -66,25 +66,26 @@ prefer_user_installation (GListStore *store)
 
       entry = g_list_model_get_item (G_LIST_MODEL (store), i);
       if (!should_skip_entry (entry, FALSE) &&
-          bz_flatpak_entry_is_user (BZ_FLATPAK_ENTRY (entry)))
+          !bz_flatpak_entry_is_user (BZ_FLATPAK_ENTRY (entry)))
         {
-          has_user = TRUE;
+          has_system = TRUE;
           break;
         }
     }
 
-  if (!has_user)
+  if (!has_system)
     return;
 
-  /* SpacedBazaar installs apps for the current user. Drop equivalent system
-     sources from install transactions so clicking Install does not show a
-     redundant “this user / all users” scope chooser. */
+  /* On Spaced, apps are shared by every user of the computer
+     (crhy/spaced#670). Drop equivalent user sources from install
+     transactions, so Install goes to the system installation without a
+     “this user / all users” chooser. */
   for (guint i = n_entries; i > 0; i--)
     {
       g_autoptr (BzEntry) entry = NULL;
 
       entry = g_list_model_get_item (G_LIST_MODEL (store), i - 1);
-      if (!bz_flatpak_entry_is_user (BZ_FLATPAK_ENTRY (entry)))
+      if (bz_flatpak_entry_is_user (BZ_FLATPAK_ENTRY (entry)))
         g_list_store_remove (store, i - 1);
     }
 }
@@ -133,7 +134,7 @@ create_entry_radio_buttons (AdwAlertDialog *alert,
         {
           GtkWidget      *listbox           = NULL;
           GtkCheckButton *first_valid_radio = NULL;
-          GtkCheckButton *first_user_radio  = NULL;
+          GtkCheckButton *first_system_radio = NULL;
           GtkCheckButton *dummy_radio       = NULL;
 
           listbox = gtk_list_box_new ();
@@ -164,24 +165,22 @@ create_entry_radio_buttons (AdwAlertDialog *alert,
                 }
               else
                 {
-                  /* Prefer a user-installation source so installs land in the
-                     user installation where possible; system-installation
-                     installs fail with “Path does not exist” when driven from
-                     inside the sandboxed app (bazaar-org/bazaar#1298). */
+                  /* Prefer a system-installation source: apps are shared by
+                     every user of the computer (crhy/spaced#670). */
                   if (first_valid_radio == NULL)
                     first_valid_radio = GTK_CHECK_BUTTON (radio);
 
                   if (!remove &&
-                      first_user_radio == NULL &&
-                      bz_flatpak_entry_is_user (BZ_FLATPAK_ENTRY (entry)))
-                    first_user_radio = GTK_CHECK_BUTTON (radio);
+                      first_system_radio == NULL &&
+                      !bz_flatpak_entry_is_user (BZ_FLATPAK_ENTRY (entry)))
+                    first_system_radio = GTK_CHECK_BUTTON (radio);
                 }
 
               gtk_list_box_append (GTK_LIST_BOX (listbox), row);
             }
 
-          if (!remove && first_user_radio != NULL)
-            first_valid_radio = first_user_radio;
+          if (!remove && first_system_radio != NULL)
+            first_valid_radio = first_system_radio;
           if (first_valid_radio != NULL)
             gtk_check_button_set_active (first_valid_radio, TRUE);
 
@@ -393,7 +392,7 @@ show_dialog_fiber (ShowDialogData *data)
         }
 
       if (!data->remove)
-        prefer_user_installation (store);
+        prefer_system_installation (store);
 
       title = bz_entry_group_get_title (data->group);
       id    = bz_entry_group_get_id (data->group);

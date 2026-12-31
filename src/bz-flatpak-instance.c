@@ -2020,7 +2020,8 @@ retrieve_updates_fiber (GatherRefsData *data)
 
   bz_weak_get_or_return_reject (self, data->self);
 
-  #ifndef SANDBOXED_LIBFLATPAK
+  /* System apps are shared by every user (crhy/spaced#670) and update
+     through the system helper like any install. */
   if (self->system != NULL)
     {
       system_refs = flatpak_installation_list_installed_refs_for_update (
@@ -2034,13 +2035,9 @@ retrieve_updates_fiber (GatherRefsData *data)
       n_sys_refs = system_refs->len;
     }
 
+#ifndef SANDBOXED_LIBFLATPAK
   if (self->user != NULL)
 #else
-  /* The system installation cannot be written to from the sandbox, so
-     discovering system update refs is dead weight: the startup update
-     check would resolve every system ref (including its appstream
-     lookups) while the ids are skipped below anyway.  Only the user
-     side is actionable. */
   if (self->user != NULL && g_getenv ("FLATPAK_BINARY") != NULL)
 #endif
     {
@@ -2064,11 +2061,8 @@ retrieve_updates_fiber (GatherRefsData *data)
 
       if (i < n_sys_refs)
         {
-          /* The sandbox cannot write to the system installation, so
-             system-installed apps can never be updated from the store
-             ("Path does not exist" after the download); only user updates
-             are actionable. */
-          continue;
+          user = FALSE;
+          iref = g_ptr_array_index (system_refs, i);
         }
       else
         {

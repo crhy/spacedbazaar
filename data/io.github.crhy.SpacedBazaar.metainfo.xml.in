@@ -57,6 +57,16 @@
   </screenshots>
 
   <releases>
+    <release version="0.1.17" date="2026-12-30">
+      <description>
+        <p>Apps you install are shared by everyone who uses the computer.</p>
+        <ul>
+          <li>Install puts Flatpak apps in the system installation, so every user account gets them, and Bazaar keeps those apps updated.</li>
+          <li>Installing for all users works from inside Bazaar's sandbox.</li>
+        </ul>
+      </description>
+      <url type="details">https://github.com/crhy/spacedbazaar/releases/tag/v0.1.17</url>
+    </release>
     <release version="0.1.16" date="2026-11-26">
       <description>
         <p>AppImage is a third install format, and Bazaar now recommends the best one for you, at the top of the app page.</p>

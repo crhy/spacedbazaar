@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+## 0.1.17 (2026-12-30)
+
+- Apps install for every user of the computer (crhy/spaced#670): the install
+  dialog now picks the system installation ("all users") and drops the
+  per-user copy of the same source, and system apps get updates in Bazaar.
+  System installs work from inside the sandbox: Bazaar runs with
+  `FLATPAK_REVOKEFS_FUSE=/nonexistent`, since a revokefs mount made on the host
+  is out of the sandbox's sight and the system helper then failed with "Path
+  does not exist". Checked in a Spaced 1.27 VM: Calculator installed from
+  Bazaar lands in the system installation, the user installation stays empty.
 - Added `scripts/spacedbazaar_votes.py`: an offline, hash-chained end-user vote
   ledger for the curated catalog (spacedbazaar#10). One vote per identity per
   app, CoinKitty stake tiers scale vote weight (a reputation signal, not
